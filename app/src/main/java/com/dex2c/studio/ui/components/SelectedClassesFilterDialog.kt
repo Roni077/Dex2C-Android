@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -116,7 +117,7 @@ fun SelectedClassesFilterDialog(
         }
         IconButton(
           onClick = onDismiss,
-          modifier = Modifier.size(28.dp).testTag("selected_classes_dialog_close_btn"),
+          modifier = Modifier.minimumInteractiveComponentSize().testTag("selected_classes_dialog_close_btn"),
         ) {
           Icon(
             imageVector = Icons.Rounded.Close,
@@ -266,9 +267,7 @@ fun SelectedClassesFilterDialog(
                 )
                 Text(
                   text = dexClass.packageName.ifBlank { "(default package)" },
-                  style = MaterialTheme.typography.labelSmall,
-                  fontFamily = JetBrainsMonoFontFamily,
-                  fontSize = 10.sp,
+                  style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.badgeMono.copy(fontWeight = FontWeight.Normal),
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
@@ -276,9 +275,7 @@ fun SelectedClassesFilterDialog(
               }
               Text(
                 text = "${dexClass.bytecodeMethodCount} mtds",
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 10.sp,
+                style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.badgeMono,
                 color = MaterialTheme.colorScheme.secondary,
               )
             }

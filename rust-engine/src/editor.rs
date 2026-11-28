@@ -31,6 +31,55 @@ pub unsafe extern "system" fn Java_com_dex2c_studio_nativeengine_EditorNativeEng
 }
 
 #[no_mangle]
+pub unsafe extern "system" fn Java_com_dex2c_studio_nativeengine_EditorNativeEngine_nativeCreateSessionWithGrammar(
+    mut env: JNIEnv,
+    _class: JClass,
+    initial_text: JString,
+    grammar: jint,
+) -> jlong {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let text_str = if initial_text.is_null() {
+            String::new()
+        } else {
+            env.get_string(&initial_text)
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let g = match grammar {
+            1 => dex2c_editor::EditorGrammar::FilterTxt,
+            _ => dex2c_editor::EditorGrammar::Smali,
+        };
+        let session = Box::new(EditorSession::with_grammar(&text_str, g));
+        Box::into_raw(session) as jlong
+    }));
+
+    result.unwrap_or(0i64)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_dex2c_studio_nativeengine_EditorNativeEngine_nativeReplaceAll(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    new_text: JString,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if handle == 0 {
+            return;
+        }
+        let session = &mut *(handle as *mut EditorSession);
+        let text_str = if new_text.is_null() {
+            String::new()
+        } else {
+            env.get_string(&new_text)
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        session.replace_all(&text_str);
+    }));
+}
+
+#[no_mangle]
 pub unsafe extern "system" fn Java_com_dex2c_studio_nativeengine_EditorNativeEngine_nativeDestroySession(
     _env: JNIEnv,
     _class: JClass,
@@ -337,4 +386,44 @@ pub unsafe extern "system" fn Java_com_dex2c_studio_nativeengine_EditorNativeEng
             session.set_grammar(g);
         }
     }));
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_dex2c_studio_nativeengine_EditorNativeEngine_nativeGetFilterStatsJson(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if handle == 0 {
+            return std::ptr::null_mut();
+        }
+        let session = &*(handle as *const EditorSession);
+        let stats = session.get_filter_stats();
+        let json = serde_json::to_string(&stats).unwrap_or_else(|_| "{}".to_string());
+        env.new_string(json).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+    }));
+
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_dex2c_studio_nativeengine_EditorNativeEngine_nativeGetRenderedLinesJson(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    start_line: jint,
+    count: jint,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if handle == 0 || start_line < 0 || count <= 0 {
+            return std::ptr::null_mut();
+        }
+        let session = &*(handle as *const EditorSession);
+        let lines = session.get_rendered_lines(start_line as usize, count as usize);
+        let json = serde_json::to_string(&lines).unwrap_or_else(|_| "[]".to_string());
+        env.new_string(json).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+    }));
+
+    result.unwrap_or(std::ptr::null_mut())
 }

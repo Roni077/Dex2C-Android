@@ -52,8 +52,10 @@ fun resolveSmaliSyntaxPalette(
     SmaliSyntaxTheme.BYTECODE_HIGH_CONTRAST -> BytecodeHighContrastSyntaxPalette
   }
 
+val LocalIsDarkTheme = staticCompositionLocalOf { false }
 val LocalSyntaxPalette = staticCompositionLocalOf { DarkSyntaxPalette }
 val LocalEditorSettings = staticCompositionLocalOf { EditorDisplaySettings() }
+val LocalMonoTextStyles = staticCompositionLocalOf { AppMonoTextStyles }
 
 @Composable
 fun Dex2cTheme(
@@ -100,8 +102,10 @@ fun Dex2cTheme(
     }
 
   CompositionLocalProvider(
+    LocalIsDarkTheme provides isDark,
     LocalSyntaxPalette provides syntaxPalette,
     LocalEditorSettings provides editorSettings,
+    LocalMonoTextStyles provides AppMonoTextStyles,
   ) {
     MaterialTheme(
       colorScheme = colorScheme,

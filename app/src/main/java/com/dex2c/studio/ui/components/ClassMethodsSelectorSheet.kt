@@ -264,9 +264,7 @@ fun ClassMethodsSelectorSheet(
                 if (item.startLine > 0) {
                   Text(
                     text = "[L${item.startLine} - L${item.endLine}]",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 11.sp,
-                    fontFamily = JetBrainsMonoFontFamily,
+                    style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.badgeMono,
                     color = MaterialTheme.colorScheme.primary,
                   )
                 }
@@ -276,7 +274,6 @@ fun ClassMethodsSelectorSheet(
                     Text(
                       text = flags,
                       style = MaterialTheme.typography.labelSmall,
-                      fontSize = 10.sp,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                   }

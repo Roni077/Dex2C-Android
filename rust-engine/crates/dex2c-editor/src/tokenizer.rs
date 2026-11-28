@@ -1,4 +1,5 @@
 use crate::buffer::RopeBuffer;
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 #[repr(u8)]
@@ -18,6 +19,7 @@ pub enum TokenKind {
     FilterExclusion = 11,// !exclusion rule
     FilterExact = 12,    // =exact rule
     FilterPattern = 13,  // pattern or general match rule
+    FilterInvalid = 14,  // invalid regex pattern in filter.txt
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +27,25 @@ pub struct TokenSpan {
     pub start_col: u16,
     pub end_col: u16,
     pub kind: u8,
+}
+
+#[inline]
+fn utf8_byte_to_utf16(line: &str, byte_idx: usize) -> u16 {
+    let clamped = byte_idx.min(line.len());
+    line[..clamped].encode_utf16().count().min(u16::MAX as usize) as u16
+}
+
+fn build_char_to_utf16_map(line: &str) -> (Vec<char>, Vec<u16>) {
+    let mut chars = Vec::with_capacity(line.len());
+    let mut utf16_offsets = Vec::with_capacity(line.len() + 1);
+    let mut acc: usize = 0;
+    for ch in line.chars() {
+        utf16_offsets.push(acc.min(u16::MAX as usize) as u16);
+        acc += ch.len_utf16();
+        chars.push(ch);
+    }
+    utf16_offsets.push(acc.min(u16::MAX as usize) as u16);
+    (chars, utf16_offsets)
 }
 
 pub struct SmaliTokenizer;
@@ -37,11 +58,12 @@ impl SmaliTokenizer {
 
     pub fn tokenize_line(line: &str) -> Vec<TokenSpan> {
         let mut spans = Vec::new();
-        let chars: Vec<char> = line.chars().collect();
+        let (chars, utf16_offsets) = build_char_to_utf16_map(line);
         let len = chars.len();
         if len == 0 {
             return spans;
         }
+        let u16_end = utf16_offsets[len];
 
         let mut i = 0;
         while i < len {
@@ -56,8 +78,8 @@ impl SmaliTokenizer {
             // Comment
             if c == '#' {
                 spans.push(TokenSpan {
-                    start_col: i as u16,
-                    end_col: len as u16,
+                    start_col: utf16_offsets[i],
+                    end_col: u16_end,
                     kind: TokenKind::Comment as u8,
                 });
                 break;
@@ -80,8 +102,8 @@ impl SmaliTokenizer {
                     i += 1;
                 }
                 spans.push(TokenSpan {
-                    start_col: start as u16,
-                    end_col: i as u16,
+                    start_col: utf16_offsets[start],
+                    end_col: utf16_offsets[i],
                     kind: TokenKind::StringLiteral as u8,
                 });
                 continue;
@@ -96,8 +118,8 @@ impl SmaliTokenizer {
                 }
                 let is_def = start == 0 || chars[..start].iter().all(|ch| ch.is_whitespace());
                 spans.push(TokenSpan {
-                    start_col: start as u16,
-                    end_col: i as u16,
+                    start_col: utf16_offsets[start],
+                    end_col: utf16_offsets[i],
                     kind: if is_def {
                         TokenKind::LabelDef as u8
                     } else {
@@ -115,8 +137,8 @@ impl SmaliTokenizer {
                     i += 1;
                 }
                 spans.push(TokenSpan {
-                    start_col: start as u16,
-                    end_col: i as u16,
+                    start_col: utf16_offsets[start],
+                    end_col: utf16_offsets[i],
                     kind: TokenKind::Directive as u8,
                 });
                 continue;
@@ -130,8 +152,8 @@ impl SmaliTokenizer {
                     i += 1;
                 }
                 spans.push(TokenSpan {
-                    start_col: start as u16,
-                    end_col: i as u16,
+                    start_col: utf16_offsets[start],
+                    end_col: utf16_offsets[i],
                     kind: TokenKind::MemberRef as u8,
                 });
                 continue;
@@ -151,8 +173,8 @@ impl SmaliTokenizer {
                 }
                 if found_semicolon {
                     spans.push(TokenSpan {
-                        start_col: start as u16,
-                        end_col: i as u16,
+                        start_col: utf16_offsets[start],
+                        end_col: utf16_offsets[i],
                         kind: TokenKind::TypeDescriptor as u8,
                     });
                     continue;
@@ -169,8 +191,8 @@ impl SmaliTokenizer {
                     i += 1;
                 }
                 spans.push(TokenSpan {
-                    start_col: start as u16,
-                    end_col: i as u16,
+                    start_col: utf16_offsets[start],
+                    end_col: utf16_offsets[i],
                     kind: TokenKind::Number as u8,
                 });
                 continue;
@@ -194,8 +216,8 @@ impl SmaliTokenizer {
 
                 if kind != TokenKind::None {
                     spans.push(TokenSpan {
-                        start_col: start as u16,
-                        end_col: i as u16,
+                        start_col: utf16_offsets[start],
+                        end_col: utf16_offsets[i],
                         kind: kind as u8,
                     });
                 }
@@ -340,6 +362,80 @@ fn is_opcode(word: &str) -> bool {
 
 pub struct FilterTokenizer;
 
+#[inline]
+fn find_filter_comment_byte_idx(line: &str) -> Option<usize> {
+    let mut escaped = false;
+    for (idx, c) in line.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if c == '\\' {
+            escaped = true;
+            continue;
+        }
+        if c == '#' {
+            return Some(idx);
+        }
+    }
+    None
+}
+
+/// Evaluates a single `filter.txt` line, returning `(TokenKind as u8, optional_error_message)`.
+pub fn analyze_filter_line(line: &str) -> Option<(u8, Option<String>)> {
+    let (start_idx, first_char) = line.char_indices().find(|(_, c)| !c.is_whitespace())?;
+    if first_char == '#' {
+        return Some((TokenKind::Comment as u8, None));
+    }
+
+    let comment_idx = find_filter_comment_byte_idx(line);
+    let rule_end = comment_idx.unwrap_or(line.len());
+    if rule_end <= start_idx {
+        return None;
+    }
+
+    let trimmed_rule = line[start_idx..rule_end].trim_end();
+    if trimmed_rule.is_empty() {
+        return None;
+    }
+
+    if let Some(rest) = trimmed_rule.strip_prefix('!') {
+        let pattern = rest.trim();
+        if pattern.is_empty() {
+            return Some((
+                TokenKind::FilterInvalid as u8,
+                Some("Empty exclusion pattern after '!'".to_string()),
+            ));
+        }
+        return match Regex::new(pattern) {
+            Ok(_) => Some((TokenKind::FilterExclusion as u8, None)),
+            Err(err) => Some((
+                TokenKind::FilterInvalid as u8,
+                Some(format!("Invalid regex: {}", err)),
+            )),
+        };
+    }
+
+    if let Some(rest) = trimmed_rule.strip_prefix('=') {
+        let exact = rest.trim();
+        if exact.is_empty() {
+            return Some((
+                TokenKind::FilterInvalid as u8,
+                Some("Empty exact signature after '='".to_string()),
+            ));
+        }
+        return Some((TokenKind::FilterExact as u8, None));
+    }
+
+    match Regex::new(trimmed_rule) {
+        Ok(_) => Some((TokenKind::FilterPattern as u8, None)),
+        Err(err) => Some((
+            TokenKind::FilterInvalid as u8,
+            Some(format!("Invalid regex: {}", err)),
+        )),
+    }
+}
+
 impl FilterTokenizer {
     pub fn tokenize_lines(buffer: &RopeBuffer, start_line: usize, count: usize) -> Vec<Vec<TokenSpan>> {
         let lines = buffer.get_lines(start_line, count);
@@ -354,32 +450,20 @@ impl FilterTokenizer {
             None => return spans,
         };
 
-        // Find if there is a comment #
-        let mut comment_idx = None;
-        for (idx, c) in line.char_indices() {
-            if c == '#' {
-                comment_idx = Some(idx);
-                break;
-            }
-        }
-
+        let comment_idx = find_filter_comment_byte_idx(line);
         let rule_end = comment_idx.unwrap_or(line.len());
-        if rule_end > start_idx {
+        if rule_end > start_idx && first_char != '#' {
             let rule_slice = &line[start_idx..rule_end];
             let trimmed_rule = rule_slice.trim_end();
-            let rule_len = trimmed_rule.len();
+            let rule_byte_len = trimmed_rule.len();
 
-            if rule_len > 0 && first_char != '#' {
-                let end_col = (start_idx + rule_len) as u16;
-                let kind = match first_char {
-                    '!' => TokenKind::FilterExclusion as u8,
-                    '=' => TokenKind::FilterExact as u8,
-                    _ => TokenKind::FilterPattern as u8,
-                };
-
+            if rule_byte_len > 0 {
+                let kind = analyze_filter_line(line)
+                    .map(|(k, _)| k)
+                    .unwrap_or(TokenKind::FilterPattern as u8);
                 spans.push(TokenSpan {
-                    start_col: start_idx as u16,
-                    end_col,
+                    start_col: utf8_byte_to_utf16(line, start_idx),
+                    end_col: utf8_byte_to_utf16(line, start_idx + rule_byte_len),
                     kind,
                 });
             }
@@ -387,8 +471,8 @@ impl FilterTokenizer {
 
         if let Some(c_idx) = comment_idx {
             spans.push(TokenSpan {
-                start_col: c_idx as u16,
-                end_col: line.len() as u16,
+                start_col: utf8_byte_to_utf16(line, c_idx),
+                end_col: utf8_byte_to_utf16(line, line.len()),
                 kind: TokenKind::Comment as u8,
             });
         }
@@ -421,7 +505,7 @@ mod tests {
 
         assert_eq!(spans[1].kind, TokenKind::Comment as u8);
         assert_eq!(spans[1].start_col, 21);
-        assert_eq!(spans[1].end_col, line.len() as u16);
+        assert_eq!(spans[1].end_col, line.encode_utf16().count() as u16);
     }
 
     #[test]
@@ -440,6 +524,22 @@ mod tests {
         assert_eq!(spans[0].kind, TokenKind::FilterPattern as u8);
         assert_eq!(spans[0].start_col, 0);
         assert_eq!(spans[0].end_col, 21);
+    }
+
+    #[test]
+    fn test_filter_tokenizer_invalid_regex_and_utf16_offsets() {
+        let invalid = "![unclosed";
+        let spans = FilterTokenizer::tokenize_line(invalid);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].kind, TokenKind::FilterInvalid as u8);
+        assert_eq!(analyze_filter_line(invalid).unwrap().1.is_some(), true);
+
+        // 4-byte emoji takes 2 UTF-16 code units vs 4 UTF-8 bytes
+        let unicode_line = "!com/example/Foo # 🚀 note";
+        let u_spans = FilterTokenizer::tokenize_line(unicode_line);
+        assert_eq!(u_spans.len(), 2);
+        assert_eq!(u_spans[1].start_col, 17);
+        assert_eq!(u_spans[1].end_col, unicode_line.encode_utf16().count() as u16);
     }
 
     #[test]

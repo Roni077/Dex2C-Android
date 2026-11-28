@@ -103,11 +103,11 @@ class UiEnhancementsRobolectricTest {
   }
 
   @Test
-  fun testFilterRustEditorOnlyShowsEditButton() {
+  fun testFilterRustEditorOnlyShowsEditButtonAndHidesRustBadge() {
     composeTestRule.setContent {
       Dex2cTheme {
         FilterRustEditor(
-          filterText = "com/example/MyClass",
+          filterText = "com/example/MyClass\n[broken_regex",
           onFilterTextChanged = {},
           wordWrap = true,
         )
@@ -115,6 +115,8 @@ class UiEnhancementsRobolectricTest {
     }
 
     composeTestRule.onNodeWithTag("filter_bulk_edit_button").assertIsDisplayed()
+    composeTestRule.onNodeWithText("⚡ Rust Engine").assertDoesNotExist()
+    composeTestRule.onNodeWithText("1 invalid").assertIsDisplayed()
     composeTestRule.onNodeWithTag("filter_search_toggle").assertDoesNotExist()
     composeTestRule.onNodeWithTag("filter_undo_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("filter_redo_button").assertDoesNotExist()
@@ -273,5 +275,59 @@ class UiEnhancementsRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("java_code_viewer").assertIsDisplayed()
     composeTestRule.onNodeWithText("public void ping() {", substring = true).assertIsDisplayed()
+  }
+
+  @Test
+  fun testHomeScreenHidesRustNativeBadgeAndRespectsThemeMode() {
+    val header =
+      com.dex2c.studio.dex.DexHeaderInfo(
+        magic = "dex\n035\u0000",
+        version = "035",
+        checksum = 1L,
+        sha1Hex = "00",
+        fileSize = 2048,
+        endianTag = 0x12345678L,
+        stringIdsSize = 12,
+        typeIdsSize = 6,
+        protoIdsSize = 4,
+        fieldIdsSize = 3,
+        methodIdsSize = 5,
+        classDefsSize = 2,
+      )
+    val parsed =
+      com.dex2c.studio.dex.DexParsedFile(
+        sourceLabel = "sample.apk",
+        entryName = "classes.dex",
+        rawBytes = ByteArray(0),
+        header = header,
+        classes = emptyList(),
+      )
+    val readyState =
+      com.dex2c.studio.ui.DexLoadState.Ready(
+        sourceLabel = "sample.apk",
+        dexEntries = listOf(com.dex2c.studio.dex.ApkDexEntry("classes.dex", 2048)),
+        activeEntryName = "classes.dex",
+        parsedDex = parsed,
+        loadedDexes = mapOf("classes.dex" to parsed),
+      )
+
+    composeTestRule.setContent {
+      Dex2cTheme(themeMode = com.dex2c.studio.data.AppThemeMode.LIGHT) {
+        com.dex2c.studio.ui.screens.HomeScreen(
+          loadState = readyState,
+          selectedMethodCount = 3,
+          recentFiles = emptyList(),
+          onOpenPicker = {},
+          onSelectRecent = {},
+          onAutoSelectAppMethods = {},
+          onClearSelection = {},
+          onNavigateToClasses = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("sample.apk").assertIsDisplayed()
+    composeTestRule.onNodeWithText("⚡ Rust Native").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("open_dex_apk_button").assertIsDisplayed()
   }
 }

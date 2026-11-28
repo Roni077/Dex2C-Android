@@ -51,6 +51,11 @@ data class SyntaxPalette(
   val parameterRegister: Color = register,
   val memberTarget: Color = defaultText,
   val isHighContrastBytecode: Boolean = false,
+  val filterExclusion: Color = keyword,
+  val filterExact: Color = typeName,
+  val filterPattern: Color = stringLiteral,
+  val filterInvalid: Color = CrimsonSignal,
+  val searchMatchBackground: Color = numberLiteral.copy(alpha = 0.28f),
 )
 
 val DarkSyntaxPalette =
@@ -66,6 +71,11 @@ val DarkSyntaxPalette =
     opcode = Color(0xFF7BE8BC),
     register = Color(0xFFFFC978),
     label = Color(0xFFD1A4FF),
+    filterExclusion = Color(0xFFFF7B93),
+    filterExact = Color(0xFF4FD1FF),
+    filterPattern = Color(0xFF7BE8BC),
+    filterInvalid = CrimsonSignal,
+    searchMatchBackground = Color(0xFF7A5900).copy(alpha = 0.55f),
   )
 
 val AmoledSyntaxPalette =
@@ -82,11 +92,16 @@ val LightSyntaxPalette =
     keyword = Color(0xFFB31D46),
     typeName = Color(0xFF006783),
     stringLiteral = Color(0xFF007A4E),
-    comment = Color(0xFF64748B),
+    comment = Color(0xFF5C6C84),
     numberLiteral = Color(0xFFA85600),
     opcode = Color(0xFF02724A),
     register = Color(0xFF9E5000),
     label = Color(0xFF6B35B5),
+    filterExclusion = Color(0xFFB3261E),
+    filterExact = Color(0xFF00677F),
+    filterPattern = Color(0xFF005C99),
+    filterInvalid = Color(0xFFBA1A2F),
+    searchMatchBackground = Color(0xFFFFDF8E),
   )
 
 val BytecodeHighContrastSyntaxPalette =
@@ -108,6 +123,11 @@ val BytecodeHighContrastSyntaxPalette =
     parameterRegister = Color(0xFF80FFFF),
     memberTarget = Color(0xFFC6FF4D),
     isHighContrastBytecode = true,
+    filterExclusion = Color(0xFFFF5C93),
+    filterExact = Color(0xFF00F0FF),
+    filterPattern = Color(0xFFC6FF4D),
+    filterInvalid = Color(0xFFFF5252),
+    searchMatchBackground = Color(0xFF8C6D00).copy(alpha = 0.65f),
   )
 
 /**

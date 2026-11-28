@@ -421,10 +421,15 @@ class Dex2cViewModel @JvmOverloads constructor(
       _config.map { Triple(it.filterRulesText, it.allowInit, it.skipSynthetic) }
         .distinctUntilChanged()
         .debounce(250L)
-    ) { load, _ ->
+    ) { load, (rulesText, allowInit, skipSynthetic) ->
       val ready = load as? DexLoadState.Ready ?: return@combine null
-      val cfg = _config.value
-      withContext(Dispatchers.Default) { FilterRuleEngine.evaluateAll(ready.loadedDexes.values, cfg) }
+      val evalConfig =
+        TranspilerConfig(
+          filterRulesText = rulesText,
+          allowInit = allowInit,
+          skipSynthetic = skipSynthetic,
+        )
+      withContext(Dispatchers.Default) { FilterRuleEngine.evaluateAll(ready.loadedDexes.values, evalConfig) }
     }.stateIn(viewModelScope, SharingStarted.Lazily, null)
 
   private var lastNonSelectedResult: List<DexClassInfo>? = null
@@ -545,6 +550,7 @@ class Dex2cViewModel @JvmOverloads constructor(
 
   private var hasInitializedFilterDefaults = false
   private var pendingAppSettingsWrites = 0
+  private var pendingConfigWrites = 0
 
   init {
     viewModelScope.launch {
@@ -566,9 +572,11 @@ class Dex2cViewModel @JvmOverloads constructor(
     }
     viewModelScope.launch {
       prefs.configFlow.collect { saved ->
-        _config.value = saved
-        refreshInspectionIfActive()
-        markBundleDirty()
+        if (pendingConfigWrites == 0) {
+          _config.value = saved
+          refreshInspectionIfActive()
+          markBundleDirty()
+        }
       }
     }
     viewModelScope.launch {
@@ -972,6 +980,32 @@ class Dex2cViewModel @JvmOverloads constructor(
         packageName = resolvedPkg,
       )
     viewModelScope.launch { recentStore.saveLastBytecodeSummary(overviewSummary) }
+    switchFilterPackageScope(resolvedPkg)
+    performPostTaskCleanup(
+      cleanBundleDir = true,
+      clearBundleInMemory = true,
+      trimDisassembler = true,
+      releaseTransientPools = false,
+      trimIconCache = !_isPickerOpen.value,
+    )
+  }
+
+  private fun switchFilterPackageScope(packageName: String?) {
+    pendingConfigWrites++
+    viewModelScope.launch {
+      try {
+        val scoped = prefs.switchActiveApkPackage(packageName)
+        pendingConfigWrites = (pendingConfigWrites - 1).coerceAtLeast(0)
+        if (pendingConfigWrites == 0 && _config.value != scoped) {
+          _config.value = scoped
+          refreshInspectionIfActive()
+          markBundleDirty()
+        }
+      } catch (t: Throwable) {
+        pendingConfigWrites = (pendingConfigWrites - 1).coerceAtLeast(0)
+        if (t is kotlinx.coroutines.CancellationException) throw t
+      }
+    }
   }
 
   fun updateSearchQuery(query: String) {
@@ -1378,7 +1412,7 @@ class Dex2cViewModel @JvmOverloads constructor(
     smaliJob = null
     _lastCompileError.value = null
     _smaliClassState.value = null
-    SmaliClassDisassembler.trimCache(maxEntries = 1)
+    SmaliClassDisassembler.clearCache()
   }
 
   fun openClassInViewer(dexClass: DexClassInfo, focusMethodName: String? = null) {
@@ -1660,6 +1694,11 @@ class Dex2cViewModel @JvmOverloads constructor(
           } ?: throw IllegalStateException("Unable to open output stream for $targetEntry")
         }
         _statusBanner.value = "Exported patched $targetEntry (${bytes.size / 1024} KB)."
+        performPostTaskCleanup(
+          trimDisassembler = true,
+          releaseTransientPools = true,
+          trimIconCache = !_isPickerOpen.value,
+        )
       } catch (t: Throwable) {
         _statusBanner.value = "DEX export failed: ${t.message}"
       }
@@ -1720,6 +1759,11 @@ class Dex2cViewModel @JvmOverloads constructor(
           } else {
             "Exported patched archive (${patchedMap.size} DEX file(s)). Note: Re-sign APK with apksigner before installing."
           }
+        performPostTaskCleanup(
+          trimDisassembler = true,
+          releaseTransientPools = true,
+          trimIconCache = !_isPickerOpen.value,
+        )
       } catch (t: Throwable) {
         _statusBanner.value = "Patched APK export failed: ${t.message}"
       }
@@ -1728,6 +1772,7 @@ class Dex2cViewModel @JvmOverloads constructor(
 
   fun clearMethodInspection() {
     _inspection.value = null
+    SmaliClassDisassembler.trimCache(maxEntries = 1)
   }
 
   /**
@@ -1788,19 +1833,63 @@ class Dex2cViewModel @JvmOverloads constructor(
     }
   }
 
-  fun exportSmaliToUri(uri: Uri, smaliText: String) {
-    val context = getApplication<Application>()
-    viewModelScope.launch {
-      try {
-        withContext(Dispatchers.IO) {
-          context.contentResolver.openOutputStream(uri)?.use { out ->
-            out.write(smaliText.toByteArray(Charsets.UTF_8))
-          } ?: throw IllegalStateException("Unable to open output stream for .smali file")
+  /**
+   * Automatic post-task cleanup coordinator: prunes temporary build staging artifacts,
+   * evicts transient disassembler & app-icon caches, releases DEX constant pools while keeping
+   * loaded classes browsable, and trims unneeded DEX byte copies.
+   */
+  private fun performPostTaskCleanup(
+    cleanBundleDir: Boolean = false,
+    clearBundleInMemory: Boolean = false,
+    trimDisassembler: Boolean = true,
+    releaseTransientPools: Boolean = true,
+    trimIconCache: Boolean = true,
+    pruneUnloadedDexBytes: Boolean = false,
+  ) {
+    if (trimDisassembler) {
+      SmaliClassDisassembler.clearCache()
+    }
+    if (trimIconCache) {
+      InstalledAppRepository.clearIconCache()
+    }
+    if (releaseTransientPools) {
+      val current = _loadState.value as? DexLoadState.Ready
+      if (current != null) {
+        val anyUnreleased = current.loadedDexes.values.any { !it.areTransientPoolsReleased }
+        if (anyUnreleased) {
+          val trimmedMap = linkedMapOf<String, DexParsedFile>()
+          current.loadedDexes.forEach { (k, v) -> trimmedMap[k] = v.releaseTransientPools() }
+          val trimmedActive = trimmedMap[current.activeEntryName] ?: trimmedMap.values.first()
+          _loadState.value =
+            current.copy(
+              parsedDex = trimmedActive,
+              loadedDexes = trimmedMap,
+            )
         }
-        _statusBanner.value = "Saved .smali class file."
-      } catch (t: Throwable) {
-        _statusBanner.value = "Export failed: ${t.message}"
+        if (pruneUnloadedDexBytes &&
+          dexByteCache.size > current.loadedDexes.size &&
+          (activeSourceApkUri != null || !activeSourceApkFilePath.isNullOrBlank())
+        ) {
+          dexByteCache = dexByteCache.filterKeys { it in current.loadedDexes }
+        }
       }
+    }
+    if (cleanBundleDir) {
+      runCatching {
+        val cacheDir = getApplication<Application>().cacheDir
+        val bundleCache = File(cacheDir, "dex2c_bundle")
+        if (bundleCache.exists()) {
+          bundleCache.deleteRecursively()
+        }
+        val streamTmp = File(System.getProperty("java.io.tmpdir", "."), "dex2c_bundle_stream")
+        if (streamTmp.exists()) {
+          streamTmp.deleteRecursively()
+        }
+      }
+    }
+    if (clearBundleInMemory) {
+      _generatedBundle.value = null
+      _isBundleDirty.value = false
     }
   }
 
@@ -1894,9 +1983,21 @@ class Dex2cViewModel @JvmOverloads constructor(
   fun updateConfig(transform: (TranspilerConfig) -> TranspilerConfig) {
     val updated = transform(_config.value)
     _config.value = updated
-    viewModelScope.launch { prefs.saveConfig(updated) }
+    pendingConfigWrites++
     refreshInspectionIfActive()
     markBundleDirty()
+    viewModelScope.launch {
+      try {
+        val persisted = prefs.updateConfig(transform)
+        pendingConfigWrites = (pendingConfigWrites - 1).coerceAtLeast(0)
+        if (pendingConfigWrites == 0) {
+          _config.value = persisted
+        }
+      } catch (t: Throwable) {
+        pendingConfigWrites = (pendingConfigWrites - 1).coerceAtLeast(0)
+        if (t is CancellationException) throw t
+      }
+    }
   }
 
   private fun refreshInspectionIfActive() {
@@ -1981,6 +2082,9 @@ class Dex2cViewModel @JvmOverloads constructor(
         try {
           val bundle =
             withContext(Dispatchers.Default) {
+              if (bundleCacheDir.exists()) {
+                bundleCacheDir.deleteRecursively()
+              }
               val dexMethodPairs = collectSelectedEntries(ready, selectedIds)
               Dex2cTranspiler.transpileBundleMultiDex(
                 entries = dexMethodPairs,
@@ -1992,6 +2096,12 @@ class Dex2cViewModel @JvmOverloads constructor(
             }
           _generatedBundle.value = bundle
           _isBundleDirty.value = false
+          performPostTaskCleanup(
+            cleanBundleDir = false,
+            trimDisassembler = true,
+            releaseTransientPools = true,
+            trimIconCache = !_isPickerOpen.value,
+          )
         } catch (t: Throwable) {
           if (t is CancellationException) throw t
           _statusBanner.value = "Transpilation failed: ${t.message ?: t::class.simpleName}"
@@ -2014,8 +2124,16 @@ class Dex2cViewModel @JvmOverloads constructor(
           bundleJob?.join()
         }
         val bundle = _generatedBundle.value ?: return@launch
+        val exportedCount = bundle.allFiles.size
         withContext(Dispatchers.IO) { ZipBundleExporter.exportToUri(context, uri, bundle) }
-        _statusBanner.value = "Exported ${bundle.allFiles.size} NDK files to ZIP."
+        performPostTaskCleanup(
+          cleanBundleDir = true,
+          clearBundleInMemory = true,
+          trimDisassembler = true,
+          releaseTransientPools = true,
+          trimIconCache = !_isPickerOpen.value,
+        )
+        _statusBanner.value = "Exported $exportedCount NDK files to ZIP."
       } catch (t: Throwable) {
         if (t is CancellationException) throw t
         _statusBanner.value = "Export failed: ${t.message}"
@@ -3046,6 +3164,14 @@ class Dex2cViewModel @JvmOverloads constructor(
       } else {
         CloudBuildNotifier.cancelLiveProgressNotification(getApplication())
       }
+      performPostTaskCleanup(
+        cleanBundleDir = true,
+        clearBundleInMemory = true,
+        trimDisassembler = true,
+        releaseTransientPools = true,
+        trimIconCache = !_isPickerOpen.value,
+        pruneUnloadedDexBytes = true,
+      )
       true
     } else {
       _cloudRunState.value =
@@ -3274,6 +3400,14 @@ class Dex2cViewModel @JvmOverloads constructor(
           bodyOverride = "Saved ${pending.fileName} (${CloudTimeUtil.formatTransferBytes(pending.bytes.size.toLong())}) to device.",
           appSettings = _appSettings.value,
         )
+        performPostTaskCleanup(
+          cleanBundleDir = true,
+          clearBundleInMemory = true,
+          trimDisassembler = true,
+          releaseTransientPools = true,
+          trimIconCache = !_isPickerOpen.value,
+          pruneUnloadedDexBytes = true,
+        )
       } catch (t: Throwable) {
         _statusBanner.value = "Save failed: ${t.message}"
       }
@@ -3282,6 +3416,12 @@ class Dex2cViewModel @JvmOverloads constructor(
 
   fun clearPendingCloudApkSave() {
     _pendingCloudApkSave.value = null
+    performPostTaskCleanup(
+      cleanBundleDir = true,
+      trimDisassembler = true,
+      releaseTransientPools = true,
+      trimIconCache = !_isPickerOpen.value,
+    )
   }
 
   private fun postLiveProgressNotification(

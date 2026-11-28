@@ -258,9 +258,7 @@ fun WorkflowLogDialog(
                 ) {
                   Text(
                     text = displayLines,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
+                    style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.codeSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                   )
                 }

@@ -171,4 +171,31 @@ class EditorNativeEngineTest {
     assertEquals(line, annotated.text)
     assertTrue("Styles must be applied", annotated.spanStyles.isNotEmpty())
   }
+
+  @Test
+  fun editorSession_filterStatsRenderedLinesAndReplaceAllWorkCleanly() {
+    val initial = "# Comment\n!com/ads/.*\n=Lcom/app/Main;go()V\n^com/app/.*\n![invalid"
+    val session = EditorNativeEngine.createSession(initial, EditorNativeEngine.GRAMMAR_FILTER_TXT)
+    try {
+      val stats = session.getFilterStats()
+      assertEquals(4, stats.totalRules)
+      assertEquals(1, stats.exclusionRules)
+      assertEquals(1, stats.exactRules)
+      assertEquals(1, stats.inclusionRules)
+      assertEquals(1, stats.invalidRules)
+      assertEquals(4, stats.errors.firstOrNull()?.lineIndex)
+
+      val rendered = session.getRenderedLines(0, 5)
+      assertEquals(5, rendered.size)
+      assertNotNull(rendered[4].error)
+      assertEquals(NativeTokenSpan.KIND_FILTER_INVALID, rendered[4].spans.first().kind)
+
+      session.replaceAll(".*")
+      assertEquals(".*", session.getFullText())
+      assertEquals(0, session.getFilterStats().invalidRules)
+      assertEquals(1, session.getFilterStats().totalRules)
+    } finally {
+      session.close()
+    }
+  }
 }

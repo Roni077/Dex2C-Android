@@ -10,7 +10,35 @@ use buffer::RopeBuffer;
 use history::HistoryManager;
 use indexer::LabelIndexer;
 use search::{SearchEngine, SearchMatch};
-use tokenizer::{FilterTokenizer, SmaliTokenizer, TokenSpan};
+use serde::{Deserialize, Serialize};
+use tokenizer::{FilterTokenizer, SmaliTokenizer, TokenKind, TokenSpan};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FilterRuleError {
+    pub line_index: usize,
+    pub rule: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct FilterStats {
+    pub total_rules: usize,
+    pub exclusion_rules: usize,
+    pub inclusion_rules: usize,
+    pub exact_rules: usize,
+    pub invalid_rules: usize,
+    pub comment_lines: usize,
+    pub total_lines: usize,
+    pub errors: Vec<FilterRuleError>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderedLine {
+    pub line_index: usize,
+    pub text: String,
+    pub spans: Vec<TokenSpan>,
+    pub error: Option<String>,
+}
 
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +116,81 @@ impl EditorSession {
         if self.grammar == EditorGrammar::Smali {
             self.indexer.rebuild(&self.buffer);
         }
+    }
+
+    pub fn replace_all(&mut self, text: &str) -> bool {
+        let current = self.buffer.to_string();
+        if current == text {
+            return false;
+        }
+        let len = self.buffer.len_chars();
+        self.apply_edit(0, len, text);
+        true
+    }
+
+    pub fn get_rendered_lines(&self, start_line: usize, count: usize) -> Vec<RenderedLine> {
+        let lines = self.buffer.get_lines(start_line, count);
+        lines
+            .into_iter()
+            .enumerate()
+            .map(|(offset, text)| {
+                let spans = match self.grammar {
+                    EditorGrammar::Smali => SmaliTokenizer::tokenize_line(&text),
+                    EditorGrammar::FilterTxt => FilterTokenizer::tokenize_line(&text),
+                };
+                let error = if self.grammar == EditorGrammar::FilterTxt {
+                    tokenizer::analyze_filter_line(&text).and_then(|(_, err)| err)
+                } else {
+                    None
+                };
+                RenderedLine {
+                    line_index: start_line + offset,
+                    text,
+                    spans,
+                    error,
+                }
+            })
+            .collect()
+    }
+
+    pub fn get_filter_stats(&self) -> FilterStats {
+        let total_lines = self.buffer.len_lines();
+        let mut stats = FilterStats {
+            total_lines,
+            ..FilterStats::default()
+        };
+
+        for line_idx in 0..total_lines {
+            let Some(line) = self.buffer.get_line(line_idx) else {
+                continue;
+            };
+            let Some((kind, err)) = tokenizer::analyze_filter_line(&line) else {
+                continue;
+            };
+
+            if kind == TokenKind::Comment as u8 {
+                stats.comment_lines += 1;
+                continue;
+            }
+
+            stats.total_rules += 1;
+            if let Some(msg) = err {
+                stats.invalid_rules += 1;
+                stats.errors.push(FilterRuleError {
+                    line_index: line_idx,
+                    rule: line.trim().to_string(),
+                    message: msg,
+                });
+            } else if kind == TokenKind::FilterExclusion as u8 {
+                stats.exclusion_rules += 1;
+            } else if kind == TokenKind::FilterExact as u8 {
+                stats.exact_rules += 1;
+            } else if kind == TokenKind::FilterPattern as u8 {
+                stats.inclusion_rules += 1;
+            }
+        }
+
+        stats
     }
 
     pub fn undo(&mut self) -> Option<usize> {
@@ -248,5 +351,36 @@ mod tests {
         // Test set_grammar switch
         session.set_grammar(EditorGrammar::Smali);
         assert_eq!(session.get_grammar(), EditorGrammar::Smali);
+    }
+
+    #[test]
+    fn test_replace_all_filter_stats_and_rendered_lines() {
+        let initial = "# Header\n!com/ads/.*\n=Lcom/app/Main;run()V\n^com/app/.*\n[broken_regex";
+        let mut session = EditorSession::with_grammar(initial, EditorGrammar::FilterTxt);
+
+        let stats = session.get_filter_stats();
+        assert_eq!(stats.total_lines, 5);
+        assert_eq!(stats.comment_lines, 1);
+        assert_eq!(stats.total_rules, 4);
+        assert_eq!(stats.exclusion_rules, 1);
+        assert_eq!(stats.exact_rules, 1);
+        assert_eq!(stats.inclusion_rules, 1);
+        assert_eq!(stats.invalid_rules, 1);
+        assert_eq!(stats.errors.len(), 1);
+        assert_eq!(stats.errors[0].line_index, 4);
+
+        let rendered = session.get_rendered_lines(0, 5);
+        assert_eq!(rendered.len(), 5);
+        assert!(rendered[0].error.is_none());
+        assert!(rendered[4].error.is_some());
+        assert_eq!(rendered[4].spans[0].kind, tokenizer::TokenKind::FilterInvalid as u8);
+
+        assert!(!session.replace_all(initial));
+        assert!(session.replace_all(".*"));
+        assert_eq!(session.get_full_text(), ".*");
+        assert!(session.can_undo());
+        let updated_stats = session.get_filter_stats();
+        assert_eq!(updated_stats.total_rules, 1);
+        assert_eq!(updated_stats.invalid_rules, 0);
     }
 }

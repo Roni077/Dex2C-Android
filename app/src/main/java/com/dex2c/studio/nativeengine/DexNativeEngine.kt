@@ -60,6 +60,7 @@ object DexNativeEngine {
   data class NativeFilterResult(
     val matchedClassIndices: Set<Int>,
     val matchedMethodIndices: Set<Int>,
+    val invalidRules: List<String> = emptyList(),
   )
 
   @JvmStatic
@@ -77,6 +78,14 @@ object DexNativeEngine {
     allowInit: Boolean,
     skipSynthetic: Boolean,
   ): IntArray?
+
+  @JvmStatic
+  external fun nativeFilterClassesAndMethodsJson(
+    handle: Long,
+    rules: Array<String>,
+    allowInit: Boolean,
+    skipSynthetic: Boolean,
+  ): String?
 
   @JvmStatic
   external fun nativeParseDex(handle: Long): java.nio.ByteBuffer?
@@ -291,6 +300,32 @@ object DexNativeEngine {
     if (handle == 0L) return null
 
     return try {
+      val jsonStr =
+        nativeFilterClassesAndMethodsJson(
+          handle = handle,
+          rules = rules.toTypedArray(),
+          allowInit = allowInit,
+          skipSynthetic = skipSynthetic,
+        )
+      if (!jsonStr.isNullOrBlank()) {
+        val obj = com.dex2c.studio.cloud.JsonMini.parseObject(jsonStr)
+        val classes =
+          (obj["matchedClasses"] as? List<*>)
+            ?.mapNotNull { (it as? Number)?.toInt() }
+            ?.toHashSet()
+            ?: hashSetOf()
+        val methods =
+          (obj["matchedMethods"] as? List<*>)
+            ?.mapNotNull { (it as? Number)?.toInt() }
+            ?.toHashSet()
+            ?: hashSetOf()
+        val invalidRules =
+          (obj["invalidRules"] as? List<*>)
+            ?.mapNotNull { it as? String }
+            ?: emptyList()
+        return NativeFilterResult(classes, methods, invalidRules)
+      }
+
       val packed =
         nativeFilterClassesAndMethods(
           handle = handle,

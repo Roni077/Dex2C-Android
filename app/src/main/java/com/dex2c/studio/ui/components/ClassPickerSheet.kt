@@ -227,10 +227,7 @@ fun ClassPickerSheet(
                     )
                     Text(
                       text = "$totalMethods m",
-                      style = MaterialTheme.typography.labelSmall,
-                      fontSize = 11.sp,
-                      fontWeight = FontWeight.Bold,
-                      fontFamily = JetBrainsMonoFontFamily,
+                      style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.badgeMono.copy(fontWeight = FontWeight.Bold),
                       color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                   }
@@ -243,10 +240,7 @@ fun ClassPickerSheet(
                 ) {
                   Text(
                     text = "$selectedInClass/$totalMethods m",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 11.sp,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.SemiBold,
+                    style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.badgeMono,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                   )
@@ -255,9 +249,7 @@ fun ClassPickerSheet(
               else -> {
                 Text(
                   text = "$totalMethods m",
-                  style = MaterialTheme.typography.labelSmall,
-                  fontSize = 11.sp,
-                  fontFamily = JetBrainsMonoFontFamily,
+                  style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.badgeMono.copy(fontWeight = FontWeight.Medium),
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }

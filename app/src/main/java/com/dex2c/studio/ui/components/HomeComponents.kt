@@ -24,7 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.dex2c.studio.ui.theme.JetBrainsMonoFontFamily
+import com.dex2c.studio.ui.theme.LocalMonoTextStyles
 
 @Composable
 fun MetricTile(
@@ -61,8 +61,7 @@ fun MetricTile(
       Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
       Text(
         text = value,
-        style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
-        fontFamily = JetBrainsMonoFontFamily,
+        style = if (compact) LocalMonoTextStyles.current.metricMedium else LocalMonoTextStyles.current.metricLarge,
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -114,8 +113,7 @@ fun HeaderKeyValueRow(
     Spacer(Modifier.width(12.dp))
     Text(
       text = value,
-      style = MaterialTheme.typography.labelMedium,
-      fontFamily = JetBrainsMonoFontFamily,
+      style = LocalMonoTextStyles.current.codeMedium,
       color = MaterialTheme.colorScheme.onSurface,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,

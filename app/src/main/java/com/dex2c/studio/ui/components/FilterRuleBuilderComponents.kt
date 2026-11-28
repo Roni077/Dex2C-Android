@@ -327,10 +327,7 @@ fun StructuredRuleItemCard(
               rule.isBlacklist -> "BLACKLIST"
               else -> "WHITELIST"
             },
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 10.sp,
+            style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.badgeMono.copy(fontWeight = FontWeight.Bold),
           )
         }
       }
@@ -353,23 +350,23 @@ fun StructuredRuleItemCard(
       }
       IconButton(
         onClick = onEdit,
-        modifier = Modifier.size(36.dp).testTag("edit_rule_btn"),
+        modifier = Modifier.minimumInteractiveComponentSize().testTag("edit_rule_btn"),
       ) {
         Icon(
           imageVector = Icons.Rounded.Edit,
           contentDescription = "Edit rule",
-          modifier = Modifier.size(16.dp),
+          modifier = Modifier.size(18.dp),
         )
       }
       IconButton(
         onClick = onDelete,
-        modifier = Modifier.size(36.dp).testTag("delete_rule_btn"),
+        modifier = Modifier.minimumInteractiveComponentSize().testTag("delete_rule_btn"),
       ) {
         Icon(
           imageVector = Icons.Rounded.DeleteOutline,
           contentDescription = "Delete rule",
           tint = MaterialTheme.colorScheme.error,
-          modifier = Modifier.size(16.dp),
+          modifier = Modifier.size(18.dp),
         )
       }
     }

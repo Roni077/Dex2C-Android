@@ -222,6 +222,45 @@ pub unsafe extern "system" fn Java_com_dex2c_studio_nativeengine_DexNativeEngine
 }
 
 #[no_mangle]
+pub unsafe extern "system" fn Java_com_dex2c_studio_nativeengine_DexNativeEngine_nativeFilterClassesAndMethodsJson(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    rules_array: JObjectArray,
+    allow_init: jboolean,
+    skip_synthetic: jboolean,
+) -> jstring {
+    if handle == 0 || rules_array.is_null() {
+        return std::ptr::null_mut();
+    }
+
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let holder = &*(handle as *const DexHolder);
+        let rule_strings = read_jstring_array(&mut env, &rules_array)?;
+        let rust_rules: Vec<&str> = rule_strings.iter().map(|s| s.as_str()).collect();
+
+        let matched = evaluate_dex_methods_and_classes(
+            &holder.dex,
+            &rust_rules,
+            allow_init == JNI_TRUE,
+            skip_synthetic == JNI_TRUE,
+        );
+
+        let payload = serde_json::json!({
+            "matchedClasses": matched.matched_classes,
+            "matchedMethods": matched.matched_methods,
+            "invalidRules": matched.invalid_rules,
+        });
+
+        env.new_string(payload.to_string())
+            .ok()
+            .map(|s| s.into_raw())
+    }));
+
+    result.ok().flatten().unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
 pub unsafe extern "system" fn Java_com_dex2c_studio_nativeengine_DexNativeEngine_nativeDisassembleClassSmali(
     env: JNIEnv,
     _class: JClass,

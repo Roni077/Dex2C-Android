@@ -541,15 +541,12 @@ private fun MonitorGaugeBlock(
           Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
               text = centerText,
-              fontFamily = JetBrainsMonoFontFamily,
-              fontSize = 15.sp,
-              fontWeight = FontWeight.Bold,
+              style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.codeLarge.copy(fontWeight = FontWeight.Bold),
               color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
             )
             Text(
               text = centerSubtext,
-              fontFamily = JetBrainsMonoFontFamily,
-              fontSize = 9.sp,
+              style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.badgeMono,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
@@ -625,9 +622,7 @@ private fun MonitorGaugeBlock(
             Spacer(Modifier.width(4.dp))
             Text(
               text = durationText,
-              fontFamily = JetBrainsMonoFontFamily,
-              fontSize = 16.sp,
-              fontWeight = FontWeight.SemiBold,
+              style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.metricMedium,
               color = MaterialTheme.colorScheme.onSurface,
               modifier = Modifier.testTag("build_monitor_duration"),
             )
@@ -785,9 +780,7 @@ private fun TransferProgressPanel(
         Spacer(Modifier.width(8.dp))
         Text(
           text = pctInt?.let { "$it%" } ?: "…",
-          fontFamily = JetBrainsMonoFontFamily,
-          fontSize = 13.sp,
-          fontWeight = FontWeight.Bold,
+          style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.codeMedium.copy(fontWeight = FontWeight.Bold),
           color = MaterialTheme.colorScheme.primary,
           modifier = Modifier.testTag(pctTag),
         )

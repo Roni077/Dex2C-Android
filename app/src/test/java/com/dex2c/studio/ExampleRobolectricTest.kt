@@ -2235,16 +2235,12 @@ class ExampleRobolectricTest {
         methodSpans = com.dex2c.studio.dex.SmaliClassDisassembler.extractMethodSpans(lines),
       )
 
-    var copiedText = ""
-    var exportedFile = ""
     var backPressed = false
 
     composeTestRule.setContent {
       Dex2cTheme {
         com.dex2c.studio.ui.screens.SmaliClassScreen(
           state = state,
-          onCopySmali = { copiedText = it },
-          onExportSmali = { fileName, _ -> exportedFile = fileName },
           onBack = { backPressed = true },
         )
       }
@@ -2252,6 +2248,8 @@ class ExampleRobolectricTest {
 
     composeTestRule.onNodeWithText("TokenGuard.smali").assertIsDisplayed()
     composeTestRule.onNodeWithTag("smali_syntax_code_viewer").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("smali_copy_btn").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("smali_export_btn").assertDoesNotExist()
 
     // Back action
     composeTestRule.onNodeWithTag("smali_back_btn").performClick()
@@ -2610,8 +2608,6 @@ class ExampleRobolectricTest {
       Dex2cTheme {
         com.dex2c.studio.ui.screens.SmaliClassScreen(
           state = readyState,
-          onCopySmali = {},
-          onExportSmali = { _, _ -> },
           onBack = {},
         )
       }
@@ -2619,6 +2615,8 @@ class ExampleRobolectricTest {
 
     composeTestRule.onNodeWithTag("smali_class_title").assertIsDisplayed()
     composeTestRule.onNodeWithTag("smali_syntax_code_viewer").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("smali_copy_btn").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("smali_export_btn").assertDoesNotExist()
   }
 
   @Test

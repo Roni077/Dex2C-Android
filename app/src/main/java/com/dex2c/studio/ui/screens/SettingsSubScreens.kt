@@ -1438,7 +1438,7 @@ fun SettingsAboutSubScreen(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
             modifier = Modifier.size(56.dp),
           ) {
-            val isDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val isDark = com.dex2c.studio.ui.theme.LocalIsDarkTheme.current
             Image(
               painter = painterResource(id = if (isDark) R.drawable.ic_dex2c_dark_src else R.drawable.ic_dex2c_light_src),
               contentDescription = stringResource(R.string.app_name),
@@ -1500,8 +1500,8 @@ fun SettingsAboutSubScreen(
           if (appSettings.editorEngine == EditorEngineType.RUST_HYBRID) "Rust B-Tree Rope (dex2c-editor)" else "Sora Editor (Legacy)",
         )
         AboutRow(
-          "filter.txt Editor",
-          if (DexNativeEngine.isAvailable) "Rust FilterTokenizer (Active ⚡)" else "Kotlin Fallback Tokenizer",
+          "filter.txt Backend",
+          if (DexNativeEngine.isAvailable) "Rust FilterTokenizer + Validator" else "Kotlin Fallback Tokenizer",
         )
       }
     }

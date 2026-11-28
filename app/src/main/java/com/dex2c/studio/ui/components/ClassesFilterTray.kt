@@ -2,6 +2,7 @@ package com.dex2c.studio.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -319,18 +320,16 @@ private fun ActiveFilterPill(
         fontWeight = FontWeight.Medium,
         color = MaterialTheme.colorScheme.onSurface,
       )
-      Spacer(Modifier.width(2.dp))
-      IconButton(
-        onClick = onDismiss,
-        modifier = Modifier.size(18.dp),
-      ) {
-        Icon(
-          imageVector = Icons.Rounded.Close,
-          contentDescription = "Remove filter $label",
-          tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.size(12.dp),
-        )
-      }
+      Spacer(Modifier.width(4.dp))
+      Icon(
+        imageVector = Icons.Rounded.Close,
+        contentDescription = "Remove filter $label",
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+          .size(16.dp)
+          .clickable(onClick = onDismiss)
+          .padding(2.dp),
+      )
     }
   }
 }

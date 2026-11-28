@@ -208,10 +208,7 @@ fun PackageFolderRow(
           ) {
             Text(
               text = "APK",
-              style = MaterialTheme.typography.labelSmall,
-              fontFamily = JetBrainsMonoFontFamily,
-              fontWeight = FontWeight.Bold,
-              fontSize = 10.sp,
+              style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.badgeMono,
               modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
             )
           }
@@ -397,27 +394,26 @@ fun CompactClassRow(
         onClick = onDeleteClass,
         modifier =
           Modifier.minimumInteractiveComponentSize()
-            .size(36.dp)
             .testTag("class_delete_btn_${dexClass.classIndex}"),
       ) {
         Icon(
           imageVector = Icons.Rounded.DeleteOutline,
           contentDescription = "Delete class ${dexClass.simpleName} from DEX",
           tint = MaterialTheme.colorScheme.error,
-          modifier = Modifier.size(16.dp),
+          modifier = Modifier.size(18.dp),
         )
       }
     }
 
     IconButton(
       onClick = onOpenSmali,
-      modifier = Modifier.minimumInteractiveComponentSize().size(36.dp).testTag(classSmaliTag),
+      modifier = Modifier.minimumInteractiveComponentSize().testTag(classSmaliTag),
     ) {
       Icon(
         imageVector = Icons.Rounded.Code,
         contentDescription = "Open Smali for ${dexClass.simpleName}",
-        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-        modifier = Modifier.size(17.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+        modifier = Modifier.size(18.dp),
       )
     }
   }
@@ -465,10 +461,7 @@ fun ClassTypeBadge(
     Box(contentAlignment = Alignment.Center) {
       Text(
         text = badgeLetter,
-        style = MaterialTheme.typography.labelSmall,
-        fontFamily = JetBrainsMonoFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 11.sp,
+        style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.badgeMono,
       )
     }
   }
@@ -495,10 +488,7 @@ fun QuickRuleBadgeButton(
   ) {
     Text(
       text = text,
-      style = MaterialTheme.typography.labelSmall,
-      fontFamily = JetBrainsMonoFontFamily,
-      fontSize = 10.sp,
-      fontWeight = FontWeight.Bold,
+      style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.badgeMono,
       modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
     )
   }
@@ -521,10 +511,7 @@ fun InlineBadge(
   ) {
     Text(
       text = text,
-      style = MaterialTheme.typography.labelSmall,
-      fontFamily = JetBrainsMonoFontFamily,
-      fontSize = 10.sp,
-      fontWeight = FontWeight.Medium,
+      style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.badgeMono.copy(fontWeight = FontWeight.Medium),
       color = contentColor,
       modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
     )
@@ -603,7 +590,7 @@ fun BatchActionBar(
           onClick = {
             onDone?.invoke() ?: onClearSelection()
           },
-          modifier = Modifier.size(28.dp).testTag("batch_clear_btn"),
+          modifier = Modifier.minimumInteractiveComponentSize().testTag("batch_clear_btn"),
         ) {
           Icon(
             imageVector = Icons.Rounded.Close,

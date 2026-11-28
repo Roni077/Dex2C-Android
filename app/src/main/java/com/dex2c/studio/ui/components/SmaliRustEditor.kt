@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -283,14 +282,16 @@ internal fun buildAnnotatedLine(
           NativeTokenSpan.KIND_STRING_LITERAL -> palette.stringLiteral
           NativeTokenSpan.KIND_COMMENT -> palette.comment
           NativeTokenSpan.KIND_NUMBER -> palette.numberLiteral
-          NativeTokenSpan.KIND_FILTER_EXCLUSION -> Color(0xFFEF5350)
-          NativeTokenSpan.KIND_FILTER_EXACT -> Color(0xFF26C6DA)
-          NativeTokenSpan.KIND_FILTER_PATTERN -> palette.memberTarget
+          NativeTokenSpan.KIND_FILTER_EXCLUSION -> palette.filterExclusion
+          NativeTokenSpan.KIND_FILTER_EXACT -> palette.filterExact
+          NativeTokenSpan.KIND_FILTER_PATTERN -> palette.filterPattern
+          NativeTokenSpan.KIND_FILTER_INVALID -> palette.filterInvalid
           else -> palette.defaultText
         }
         val isBold = span.kind == NativeTokenSpan.KIND_DIRECTIVE ||
           span.kind == NativeTokenSpan.KIND_OPCODE ||
-          span.kind == NativeTokenSpan.KIND_FILTER_EXCLUSION
+          span.kind == NativeTokenSpan.KIND_FILTER_EXCLUSION ||
+          span.kind == NativeTokenSpan.KIND_FILTER_INVALID
         addStyle(
           SpanStyle(
             color = color,

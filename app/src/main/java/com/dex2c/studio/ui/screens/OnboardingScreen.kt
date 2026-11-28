@@ -233,7 +233,7 @@ private fun OnboardingIntroPage() {
               .fillMaxSize()
               .background(
                 Brush.verticalGradient(
-                  listOf(Color.Transparent, Color(0xCC070C14)),
+                  listOf(Color.Transparent, MaterialTheme.colorScheme.scrim.copy(alpha = 0.65f)),
                 )
               )
         )

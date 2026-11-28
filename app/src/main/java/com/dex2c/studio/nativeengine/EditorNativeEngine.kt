@@ -1,11 +1,12 @@
 package com.dex2c.studio.nativeengine
 
 import android.util.Log
+import com.dex2c.studio.cloud.JsonMini
 import com.dex2c.studio.dex.SmaliEditorEngine
 
 /**
- * Token span representing a classified region within a Smali line.
- * [lineOffset] is 0-indexed relative to the requested line range.
+ * Token span representing a classified region within an editor line.
+ * Offsets are UTF-16 code units matching Jetpack Compose [AnnotatedString] ranges.
  */
 data class NativeTokenSpan(
   val lineOffset: Int,
@@ -28,19 +29,47 @@ data class NativeTokenSpan(
     const val KIND_FILTER_EXCLUSION = 11 // !exclusion rule
     const val KIND_FILTER_EXACT = 12     // =exact rule
     const val KIND_FILTER_PATTERN = 13   // pattern or wildcard match rule
+    const val KIND_FILTER_INVALID = 14   // invalid regex syntax in filter.txt
   }
 }
+
+data class NativeFilterRuleError(
+  val lineIndex: Int,
+  val rule: String,
+  val message: String,
+)
+
+data class NativeFilterStats(
+  val totalRules: Int = 0,
+  val exclusionRules: Int = 0,
+  val inclusionRules: Int = 0,
+  val exactRules: Int = 0,
+  val invalidRules: Int = 0,
+  val commentLines: Int = 0,
+  val totalLines: Int = 0,
+  val errors: List<NativeFilterRuleError> = emptyList(),
+)
+
+data class NativeRenderedLine(
+  val lineIndex: Int,
+  val text: String,
+  val spans: List<NativeTokenSpan>,
+  val error: String? = null,
+)
 
 /**
  * Unified interface for an interactive code editor session.
  * Backed by high-performance Rust native engine (`librust_dex2c.so`) with
- * seamless fallback to Kotlin in-memory implementation for testing and non-NDK environments.
+ * fallback to Kotlin in-memory implementation for JVM unit tests / Robolectric.
  */
 interface EditorSessionInterface : AutoCloseable {
   val lineCount: Int
   fun getLines(startLine: Int, count: Int): List<String>
   fun getLineTokens(startLine: Int, count: Int): List<List<NativeTokenSpan>>
+  fun getRenderedLines(startLine: Int, count: Int): List<NativeRenderedLine>
+  fun getFilterStats(): NativeFilterStats
   fun applyEdit(startChar: Int, endChar: Int, text: String)
+  fun replaceAll(text: String)
   fun undo(): Int?
   fun redo(): Int?
   fun canUndo(): Boolean
@@ -90,9 +119,42 @@ class NativeEditorSession(private var handle: Long) : EditorSessionInterface {
     return result
   }
 
+  override fun getRenderedLines(startLine: Int, count: Int): List<NativeRenderedLine> {
+    if (handle == 0L || count <= 0) return emptyList()
+    val json = EditorNativeEngine.nativeGetRenderedLinesJson(handle, startLine, count)
+    if (!json.isNullOrBlank()) {
+      parseRenderedLinesJson(json, startLine)?.let { return it }
+    }
+    val lines = getLines(startLine, count)
+    val tokens = getLineTokens(startLine, count)
+    return lines.mapIndexed { offset, text ->
+      NativeRenderedLine(
+        lineIndex = startLine + offset,
+        text = text,
+        spans = tokens.getOrElse(offset) { emptyList() },
+        error = null,
+      )
+    }
+  }
+
+  override fun getFilterStats(): NativeFilterStats {
+    if (handle == 0L) return NativeFilterStats()
+    val json = EditorNativeEngine.nativeGetFilterStatsJson(handle)
+    if (!json.isNullOrBlank()) {
+      parseFilterStatsJson(json)?.let { return it }
+    }
+    return computeFilterStatsFallback(getLines(0, lineCount))
+  }
+
   override fun applyEdit(startChar: Int, endChar: Int, text: String) {
     if (handle != 0L) {
       EditorNativeEngine.nativeApplyEdit(handle, startChar, endChar, text)
+    }
+  }
+
+  override fun replaceAll(text: String) {
+    if (handle != 0L) {
+      EditorNativeEngine.nativeReplaceAll(handle, text)
     }
   }
 
@@ -139,16 +201,66 @@ class NativeEditorSession(private var handle: Long) : EditorSessionInterface {
       handle = 0L
     }
   }
+
+  private fun parseRenderedLinesJson(rawJson: String, startLine: Int): List<NativeRenderedLine>? =
+    runCatching {
+      val root = JsonMini.parseObject("{\"lines\":$rawJson}")
+      val list = root["lines"] as? List<*> ?: return@runCatching null
+      list.mapIndexedNotNull { idx, item ->
+        val map = item as? Map<*, *> ?: return@mapIndexedNotNull null
+        val lineIndex = (map["line_index"] as? Number)?.toInt() ?: (startLine + idx)
+        val text = map["text"] as? String ?: ""
+        val error = map["error"] as? String
+        val rawSpans = map["spans"] as? List<*> ?: emptyList<Any?>()
+        val spans =
+          rawSpans.mapNotNull { sp ->
+            val sm = sp as? Map<*, *> ?: return@mapNotNull null
+            NativeTokenSpan(
+              lineOffset = idx,
+              startCol = (sm["start_col"] as? Number)?.toInt() ?: 0,
+              endCol = (sm["end_col"] as? Number)?.toInt() ?: 0,
+              kind = (sm["kind"] as? Number)?.toInt() ?: NativeTokenSpan.KIND_NONE,
+            )
+          }
+        NativeRenderedLine(lineIndex = lineIndex, text = text, spans = spans, error = error)
+      }
+    }.getOrNull()
+
+  private fun parseFilterStatsJson(rawJson: String): NativeFilterStats? =
+    runCatching {
+      val map = JsonMini.parseObject(rawJson)
+      val rawErrors = map["errors"] as? List<*> ?: emptyList<Any?>()
+      val errors =
+        rawErrors.mapNotNull { item ->
+          val em = item as? Map<*, *> ?: return@mapNotNull null
+          NativeFilterRuleError(
+            lineIndex = (em["line_index"] as? Number)?.toInt() ?: 0,
+            rule = em["rule"] as? String ?: "",
+            message = em["message"] as? String ?: "Invalid regex",
+          )
+        }
+      NativeFilterStats(
+        totalRules = (map["total_rules"] as? Number)?.toInt() ?: 0,
+        exclusionRules = (map["exclusion_rules"] as? Number)?.toInt() ?: 0,
+        inclusionRules = (map["inclusion_rules"] as? Number)?.toInt() ?: 0,
+        exactRules = (map["exact_rules"] as? Number)?.toInt() ?: 0,
+        invalidRules = (map["invalid_rules"] as? Number)?.toInt() ?: errors.size,
+        commentLines = (map["comment_lines"] as? Number)?.toInt() ?: 0,
+        totalLines = (map["total_lines"] as? Number)?.toInt() ?: 0,
+        errors = errors,
+      )
+    }.getOrNull()
 }
 
 /**
- * Pure Kotlin in-memory fallback session for Robolectric and testing environments.
+ * Pure Kotlin in-memory fallback session for Robolectric and JVM unit test environments
+ * where `librust_dex2c.so` is not loaded. Mirrors Rust `FilterTokenizer` validation and offsets.
  */
 class KotlinFallbackEditorSession(
   initialText: String,
   private var grammar: Int = EditorNativeEngine.GRAMMAR_SMALI,
 ) : EditorSessionInterface {
-  private val lines = initialText.lines().toMutableList()
+  private val lines = initialText.splitToMutableLines()
   private val undoStack = mutableListOf<String>()
   private val redoStack = mutableListOf<String>()
 
@@ -156,9 +268,9 @@ class KotlinFallbackEditorSession(
     get() = lines.size
 
   override fun getLines(startLine: Int, count: Int): List<String> {
-    if (startLine >= lines.size || count <= 0) return emptyList()
+    if (startLine < 0 || startLine >= lines.size || count <= 0) return emptyList()
     val end = (startLine + count).coerceAtMost(lines.size)
-    return lines.subList(startLine, end)
+    return lines.subList(startLine, end).toList()
   }
 
   override fun getLineTokens(startLine: Int, count: Int): List<List<NativeTokenSpan>> {
@@ -167,6 +279,21 @@ class KotlinFallbackEditorSession(
       tokenizeLine(offset, line)
     }
   }
+
+  override fun getRenderedLines(startLine: Int, count: Int): List<NativeRenderedLine> {
+    val chunk = getLines(startLine, count)
+    return chunk.mapIndexed { offset, line ->
+      val analyzed = if (grammar == EditorNativeEngine.GRAMMAR_FILTER_TXT) analyzeFilterLineKotlin(line) else null
+      NativeRenderedLine(
+        lineIndex = startLine + offset,
+        text = line,
+        spans = tokenizeLine(offset, line),
+        error = analyzed?.second,
+      )
+    }
+  }
+
+  override fun getFilterStats(): NativeFilterStats = computeFilterStatsFallback(lines)
 
   override fun applyEdit(startChar: Int, endChar: Int, text: String) {
     val full = getFullText()
@@ -177,7 +304,16 @@ class KotlinFallbackEditorSession(
     val safeEnd = endChar.coerceIn(safeStart, sb.length)
     sb.replace(safeStart, safeEnd, text)
     lines.clear()
-    lines.addAll(sb.toString().lines())
+    lines.addAll(sb.toString().splitToMutableLines())
+  }
+
+  override fun replaceAll(text: String) {
+    val full = getFullText()
+    if (full == text) return
+    undoStack.add(full)
+    redoStack.clear()
+    lines.clear()
+    lines.addAll(text.splitToMutableLines())
   }
 
   override fun undo(): Int? {
@@ -185,7 +321,7 @@ class KotlinFallbackEditorSession(
     val prev = undoStack.removeAt(undoStack.lastIndex)
     redoStack.add(getFullText())
     lines.clear()
-    lines.addAll(prev.lines())
+    lines.addAll(prev.splitToMutableLines())
     return 0
   }
 
@@ -194,7 +330,7 @@ class KotlinFallbackEditorSession(
     val next = redoStack.removeAt(redoStack.lastIndex)
     undoStack.add(getFullText())
     lines.clear()
-    lines.addAll(next.lines())
+    lines.addAll(next.splitToMutableLines())
     return 0
   }
 
@@ -224,16 +360,12 @@ class KotlinFallbackEditorSession(
     if (trimmed.isEmpty()) return spans
 
     if (grammar == EditorNativeEngine.GRAMMAR_FILTER_TXT) {
-      val commentIdx = line.indexOf('#')
+      val commentIdx = findUnescapedHash(line)
       val ruleEnd = if (commentIdx >= 0) commentIdx else line.length
-      if (ruleEnd > leadingSpaces) {
+      if (ruleEnd > leadingSpaces && !trimmed.startsWith("#")) {
         val ruleContent = line.substring(leadingSpaces, ruleEnd).trimEnd()
-        if (ruleContent.isNotEmpty() && !trimmed.startsWith("#")) {
-          val kind = when {
-            trimmed.startsWith("!") -> NativeTokenSpan.KIND_FILTER_EXCLUSION
-            trimmed.startsWith("=") -> NativeTokenSpan.KIND_FILTER_EXACT
-            else -> NativeTokenSpan.KIND_FILTER_PATTERN
-          }
+        if (ruleContent.isNotEmpty()) {
+          val kind = analyzeFilterLineKotlin(line)?.first ?: NativeTokenSpan.KIND_FILTER_PATTERN
           spans.add(NativeTokenSpan(offset, leadingSpaces, leadingSpaces + ruleContent.length, kind))
         }
       }
@@ -260,6 +392,98 @@ class KotlinFallbackEditorSession(
   }
 }
 
+private fun String.splitToMutableLines(): MutableList<String> =
+  this.lines().toMutableList()
+
+private fun findUnescapedHash(line: String): Int {
+  var escaped = false
+  for (i in line.indices) {
+    val ch = line[i]
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (ch == '\\') {
+      escaped = true
+      continue
+    }
+    if (ch == '#') return i
+  }
+  return -1
+}
+
+private fun analyzeFilterLineKotlin(line: String): Pair<Int, String?>? {
+  val trimmedStart = line.trimStart()
+  if (trimmedStart.isEmpty()) return null
+  if (trimmedStart.startsWith("#")) return NativeTokenSpan.KIND_COMMENT to null
+
+  val commentIdx = findUnescapedHash(line)
+  val ruleRaw = (if (commentIdx >= 0) line.substring(0, commentIdx) else line).trim()
+  if (ruleRaw.isEmpty()) return null
+
+  return when {
+    ruleRaw.startsWith("!") -> {
+      val pat = ruleRaw.substring(1).trim()
+      if (pat.isEmpty()) {
+        NativeTokenSpan.KIND_FILTER_INVALID to "Empty exclusion pattern after '!'"
+      } else {
+        val err = runCatching { Regex(pat) }.exceptionOrNull()?.message
+        if (err != null) NativeTokenSpan.KIND_FILTER_INVALID to "Invalid regex: $err"
+        else NativeTokenSpan.KIND_FILTER_EXCLUSION to null
+      }
+    }
+    ruleRaw.startsWith("=") -> {
+      val exact = ruleRaw.substring(1).trim()
+      if (exact.isEmpty()) NativeTokenSpan.KIND_FILTER_INVALID to "Empty exact signature after '='"
+      else NativeTokenSpan.KIND_FILTER_EXACT to null
+    }
+    else -> {
+      val err = runCatching { Regex(ruleRaw) }.exceptionOrNull()?.message
+      if (err != null) NativeTokenSpan.KIND_FILTER_INVALID to "Invalid regex: $err"
+      else NativeTokenSpan.KIND_FILTER_PATTERN to null
+    }
+  }
+}
+
+private fun computeFilterStatsFallback(lines: List<String>): NativeFilterStats {
+  var totalRules = 0
+  var exclusionRules = 0
+  var inclusionRules = 0
+  var exactRules = 0
+  var invalidRules = 0
+  var commentLines = 0
+  val errors = mutableListOf<NativeFilterRuleError>()
+
+  lines.forEachIndexed { idx, line ->
+    val analyzed = analyzeFilterLineKotlin(line) ?: return@forEachIndexed
+    val (kind, err) = analyzed
+    if (kind == NativeTokenSpan.KIND_COMMENT) {
+      commentLines++
+      return@forEachIndexed
+    }
+    totalRules++
+    if (err != null) {
+      invalidRules++
+      errors += NativeFilterRuleError(idx, line.trim(), err)
+    } else when (kind) {
+      NativeTokenSpan.KIND_FILTER_EXCLUSION -> exclusionRules++
+      NativeTokenSpan.KIND_FILTER_EXACT -> exactRules++
+      else -> inclusionRules++
+    }
+  }
+
+  return NativeFilterStats(
+    totalRules = totalRules,
+    exclusionRules = exclusionRules,
+    inclusionRules = inclusionRules,
+    exactRules = exactRules,
+    invalidRules = invalidRules,
+    commentLines = commentLines,
+    totalLines = lines.size,
+    errors = errors,
+  )
+}
+
 /**
  * JNI bridge facade to the high-performance Rust Editor Native Engine.
  */
@@ -273,13 +497,19 @@ object EditorNativeEngine {
   fun createSession(initialText: String, grammar: Int = GRAMMAR_SMALI): EditorSessionInterface {
     if (DexNativeEngine.isAvailable) {
       try {
-        val handle = nativeCreateSession(initialText)
-        if (handle != 0L) {
-          val session = NativeEditorSession(handle)
-          if (grammar != GRAMMAR_SMALI) {
-            session.setGrammar(grammar)
+        val handle =
+          if (grammar == GRAMMAR_SMALI) {
+            nativeCreateSession(initialText)
+          } else {
+            runCatching { nativeCreateSessionWithGrammar(initialText, grammar) }
+              .getOrElse {
+                val legacy = nativeCreateSession(initialText)
+                if (legacy != 0L) nativeSetGrammar(legacy, grammar)
+                legacy
+              }
           }
-          return session
+        if (handle != 0L) {
+          return NativeEditorSession(handle)
         }
       } catch (e: Throwable) {
         Log.w(TAG, "Failed to create native editor session, falling back to Kotlin: ${e.message}")
@@ -292,6 +522,9 @@ object EditorNativeEngine {
 
   @JvmStatic
   external fun nativeCreateSession(initialText: String): Long
+
+  @JvmStatic
+  external fun nativeCreateSessionWithGrammar(initialText: String, grammar: Int): Long
 
   @JvmStatic
   external fun nativeDestroySession(handle: Long)
@@ -309,7 +542,16 @@ object EditorNativeEngine {
   external fun nativeGetLineTokens(handle: Long, startLine: Int, count: Int): IntArray?
 
   @JvmStatic
+  external fun nativeGetFilterStatsJson(handle: Long): String?
+
+  @JvmStatic
+  external fun nativeGetRenderedLinesJson(handle: Long, startLine: Int, count: Int): String?
+
+  @JvmStatic
   external fun nativeApplyEdit(handle: Long, startChar: Int, endChar: Int, replacement: String)
+
+  @JvmStatic
+  external fun nativeReplaceAll(handle: Long, newText: String)
 
   @JvmStatic
   external fun nativeUndo(handle: Long): Int

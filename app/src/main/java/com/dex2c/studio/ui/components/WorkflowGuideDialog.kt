@@ -563,9 +563,7 @@ private fun WorkflowSectionCard(
           Text("▸", color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
           Text(
             text = note,
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 11.sp,
+            style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.badgeMono.copy(fontWeight = FontWeight.Normal),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }

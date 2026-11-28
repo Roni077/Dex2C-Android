@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,12 +20,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Redo
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -37,12 +33,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,24 +53,24 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dex2c.studio.data.SmaliSyntaxTheme
 import com.dex2c.studio.nativeengine.EditorNativeEngine
-import com.dex2c.studio.nativeengine.EditorSessionInterface
+import com.dex2c.studio.nativeengine.NativeRenderedLine
 import com.dex2c.studio.nativeengine.NativeTokenSpan
-import com.dex2c.studio.ui.theme.JetBrainsMonoFontFamily
+import com.dex2c.studio.ui.theme.LocalMonoTextStyles
 import com.dex2c.studio.ui.theme.LocalSyntaxPalette
 import com.dex2c.studio.ui.theme.SyntaxPalette
 import com.dex2c.studio.ui.theme.resolveSmaliSyntaxPalette
-import kotlinx.coroutines.launch
+
+private const val RENDER_PAGE_SIZE = 64
 
 /**
- * High-performance Jetpack Compose virtualized editor for `filter.txt` rules
- * backed by the Rust native engine (`librust_dex2c.so` / `dex2c-editor`).
- *
- * Supports syntax tokenization for comments (`#`), exclusions (`!`), exact matches (`=`),
- * and regex/wildcard patterns with line numbers, instant undo/redo, and inline search.
+ * Virtualized editor for `filter.txt` rules backed persistently by the Rust B-Tree rope & tokenizer
+ * (`librust_dex2c.so` / `dex2c-editor` `FilterTokenizer`), with fallback for JVM unit tests.
  */
 @Composable
 fun FilterRustEditor(
@@ -86,16 +84,24 @@ fun FilterRustEditor(
   wordWrap: Boolean = true,
 ) {
   val defaultPalette = LocalSyntaxPalette.current
-  val resolvedPalette = remember(syntaxTheme, defaultPalette) {
-    resolveSmaliSyntaxPalette(syntaxTheme, defaultPalette)
-  }
-
+  val resolvedPalette =
+    remember(syntaxTheme, defaultPalette) {
+      resolveSmaliSyntaxPalette(syntaxTheme, defaultPalette)
+    }
+  val monoStyles = LocalMonoTextStyles.current
   val currentOnTextChanged by rememberUpdatedState(onFilterTextChanged)
-  val scope = rememberCoroutineScope()
 
-  // Native editor session backed by Rust B-Tree rope with FilterTxt grammar
-  val session = remember(filterText) {
+  // Persistent Rust FilterTxt session across edits; updates in-place instead of re-allocating.
+  val session = remember {
     EditorNativeEngine.createSession(filterText, EditorNativeEngine.GRAMMAR_FILTER_TXT)
+  }
+  var sessionRevision by remember { mutableIntStateOf(0) }
+
+  LaunchedEffect(filterText) {
+    if (session.getFullText() != filterText) {
+      session.replaceAll(filterText)
+      sessionRevision++
+    }
   }
 
   DisposableEffect(session) {
@@ -104,81 +110,93 @@ fun FilterRustEditor(
     }
   }
 
-  val lineCount = session.lineCount
+  val lineCount = remember(sessionRevision) { session.lineCount }
+  val filterStats = remember(sessionRevision) { session.getFilterStats() }
+  val renderedPageCache = remember(sessionRevision) { HashMap<Int, List<NativeRenderedLine>>() }
+
+  fun getRenderedLine(lineIdx: Int): NativeRenderedLine {
+    val pageIdx = lineIdx / RENDER_PAGE_SIZE
+    val page =
+      renderedPageCache.getOrPut(pageIdx) {
+        session.getRenderedLines(pageIdx * RENDER_PAGE_SIZE, RENDER_PAGE_SIZE)
+      }
+    val offset = lineIdx - (pageIdx * RENDER_PAGE_SIZE)
+    return page.getOrNull(offset) ?: NativeRenderedLine(lineIdx, "", emptyList(), null)
+  }
+
   val listState = rememberLazyListState()
   val hScroll = rememberScrollState()
 
-  // Editor states
-  val searchQuery = ""
   var editingLineIndex by remember { mutableStateOf<Int?>(null) }
   var isBulkEditOpen by remember { mutableStateOf(false) }
-
-  // Count rules and exclusions
-  val ruleStats = remember(filterText) {
-    var rules = 0
-    var exclusions = 0
-    filterText.lineSequence().forEach { rawLine ->
-      val trimmed = rawLine.trim()
-      if (trimmed.isNotEmpty() && !trimmed.startsWith("#")) {
-        rules++
-        if (trimmed.startsWith("!")) {
-          exclusions++
-        }
-      }
-    }
-    rules to exclusions
-  }
 
   val lineDigits = remember(lineCount) {
     lineCount.coerceAtLeast(1).toString().length.coerceAtLeast(2)
   }
   val gutterWidth = (lineDigits * 8 + 14).dp
+  val baseMonoStyle = monoStyles.codeSmall
   val fontSp = fontSizeSp.sp
-  val lineNumberSp = (fontSizeSp - 1).coerceAtLeast(9).sp
+  val lineNumberSp = (fontSizeSp - 1).coerceAtLeast(10).sp
   val lineHeightSp = (fontSizeSp + 6).sp
 
+  fun commitSessionChange(newFullText: String) {
+    session.replaceAll(newFullText)
+    sessionRevision++
+    currentOnTextChanged(newFullText)
+  }
+
   Column(
-    modifier = modifier
-      .testTag("input_filter_txt")
-      .clip(RoundedCornerShape(16.dp))
-      .background(resolvedPalette.codeBackground)
-      .border(
-        1.dp,
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-        RoundedCornerShape(16.dp),
-      )
+    modifier =
+      modifier
+        .testTag("input_filter_txt")
+        .clip(MaterialTheme.shapes.small)
+        .background(resolvedPalette.codeBackground)
+        .border(
+          1.dp,
+          MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+          MaterialTheme.shapes.small,
+        ),
   ) {
     // --- Header Toolbar ---
     Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-        .padding(horizontal = 10.dp, vertical = 6.dp),
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f))
+          .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      // Rust Engine Status Badge
-      Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-      ) {
-        Text(
-          text = "⚡ Rust Engine",
-          style = MaterialTheme.typography.labelSmall.copy(
-            fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = FontWeight.Bold,
-          ),
-          color = MaterialTheme.colorScheme.onPrimaryContainer,
-          modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-        )
-      }
-
-      // Rule stats pill
       Text(
-        text = "${ruleStats.first} rules (${ruleStats.second} excl)",
-        style = MaterialTheme.typography.labelSmall,
+        text = "${filterStats.totalRules} rules (${filterStats.exclusionRules} excl)",
+        style = monoStyles.badgeMono,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
+
+      if (filterStats.invalidRules > 0) {
+        Surface(
+          shape = MaterialTheme.shapes.extraSmall,
+          color = MaterialTheme.colorScheme.errorContainer,
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.ErrorOutline,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onErrorContainer,
+              modifier = Modifier.size(12.dp),
+            )
+            Text(
+              text = "${filterStats.invalidRules} invalid",
+              style = monoStyles.badgeMono,
+              color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+          }
+        }
+      }
 
       Spacer(Modifier.weight(1f))
 
@@ -186,24 +204,25 @@ fun FilterRustEditor(
       if (!isReadOnly) {
         IconButton(
           onClick = { isBulkEditOpen = true },
-          modifier = Modifier.size(28.dp).testTag("filter_bulk_edit_button"),
+          modifier = Modifier.minimumInteractiveComponentSize().testTag("filter_bulk_edit_button"),
         ) {
           Icon(
             imageVector = Icons.Rounded.Edit,
             contentDescription = "Edit Raw Text",
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(18.dp),
           )
         }
       }
     }
 
-    // --- Virtualized Editor Code List ---
+    // --- Virtualized Editor Code List (backed by batched Rust renders) ---
     SelectionContainer(modifier = Modifier.weight(1f).fillMaxWidth()) {
-      val columnModifier = Modifier
-        .fillMaxSize()
-        .then(if (!wordWrap) Modifier.horizontalScroll(hScroll) else Modifier)
-        .padding(horizontal = 6.dp, vertical = 6.dp)
+      val columnModifier =
+        Modifier
+          .fillMaxSize()
+          .then(if (!wordWrap) Modifier.horizontalScroll(hScroll) else Modifier)
+          .padding(horizontal = 8.dp, vertical = 6.dp)
 
       LazyColumn(
         state = listState,
@@ -213,58 +232,75 @@ fun FilterRustEditor(
           count = lineCount,
           key = { it },
         ) { lineIdx ->
-          val lineText = remember(session, lineIdx) {
-            session.getLines(lineIdx, 1).firstOrNull() ?: ""
-          }
-          val tokenSpans = remember(session, lineIdx) {
-            session.getLineTokens(lineIdx, 1).firstOrNull() ?: emptyList()
-          }
+          val renderedLine =
+            remember(sessionRevision, lineIdx) {
+              getRenderedLine(lineIdx)
+            }
 
-          val isMatchingSearch = remember(lineText, searchQuery) {
-            searchQuery.isNotBlank() && lineText.contains(searchQuery, ignoreCase = true)
-          }
+          val annotatedLine =
+            remember(renderedLine, resolvedPalette) {
+              buildAnnotatedFilterLine(
+                text = renderedLine.text,
+                spans = renderedLine.spans,
+                palette = resolvedPalette,
+              )
+            }
 
-          val annotatedLine = remember(lineText, tokenSpans, resolvedPalette, searchQuery) {
-            buildAnnotatedFilterLine(lineText, tokenSpans, resolvedPalette, searchQuery)
-          }
-
-          val lineBg = when {
-            isMatchingSearch -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
-            else -> Color.Transparent
-          }
+          val lineBg =
+            if (renderedLine.error != null) {
+              MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f)
+            } else {
+              Color.Transparent
+            }
 
           Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .background(lineBg)
-              .clickable(enabled = !isReadOnly) {
-                editingLineIndex = lineIdx
-              }
-              .padding(vertical = 1.dp),
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .background(lineBg)
+                .clickable(enabled = !isReadOnly) {
+                  editingLineIndex = lineIdx
+                }
+                .padding(vertical = 2.dp),
             verticalAlignment = Alignment.Top,
           ) {
             if (showLineNumbers) {
               Text(
                 text = "${lineIdx + 1}",
-                color = resolvedPalette.lineNumber,
-                fontSize = lineNumberSp,
-                lineHeight = lineHeightSp,
-                fontFamily = JetBrainsMonoFontFamily,
-                textAlign = TextAlign.End,
-                modifier = Modifier
-                  .width(gutterWidth)
-                  .padding(end = 8.dp),
+                style = baseMonoStyle.copy(
+                  color =
+                    if (renderedLine.error != null) resolvedPalette.filterInvalid
+                    else resolvedPalette.lineNumber,
+                  fontSize = lineNumberSp,
+                  lineHeight = lineHeightSp,
+                  textAlign = TextAlign.End,
+                ),
+                modifier =
+                  Modifier
+                    .width(gutterWidth)
+                    .padding(end = 8.dp),
               )
             }
 
-            Text(
-              text = annotatedLine,
-              fontSize = fontSp,
-              lineHeight = lineHeightSp,
-              fontFamily = JetBrainsMonoFontFamily,
-              softWrap = wordWrap,
-              modifier = if (wordWrap) Modifier.weight(1f) else Modifier,
-            )
+            Column(modifier = if (wordWrap) Modifier.weight(1f) else Modifier) {
+              Text(
+                text = annotatedLine,
+                style = baseMonoStyle.copy(
+                  fontSize = fontSp,
+                  lineHeight = lineHeightSp,
+                ),
+                softWrap = wordWrap,
+              )
+              if (renderedLine.error != null) {
+                Text(
+                  text = renderedLine.error,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.error,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
           }
         }
       }
@@ -274,27 +310,36 @@ fun FilterRustEditor(
   // --- Line Edit Dialog ---
   if (editingLineIndex != null) {
     val lineIdx = editingLineIndex!!
-    val currentLineText = remember(lineIdx) {
-      session.getLines(lineIdx, 1).firstOrNull() ?: ""
+    val currentLineText =
+      remember(sessionRevision, lineIdx) {
+        session.getLines(lineIdx, 1).firstOrNull() ?: ""
+      }
+    var editedText by remember(sessionRevision, lineIdx, currentLineText) {
+      mutableStateOf(currentLineText)
     }
-    var editedText by remember(lineIdx) { mutableStateOf(currentLineText) }
 
     AlertDialog(
       onDismissRequest = { editingLineIndex = null },
-      title = { Text("Edit Rule (Line ${lineIdx + 1})") },
+      shape = MaterialTheme.shapes.large,
+      title = {
+        Text(
+          text = "Edit Rule (Line ${lineIdx + 1})",
+          style = MaterialTheme.typography.titleLarge,
+        )
+      },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedTextField(
             value = editedText,
             onValueChange = { editedText = it },
             label = { Text("Rule Syntax") },
-            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
-            shape = RoundedCornerShape(10.dp),
+            textStyle = monoStyles.codeSmall,
+            shape = MaterialTheme.shapes.extraSmall,
             modifier = Modifier.fillMaxWidth().testTag("filter_line_edit_input"),
           )
           Text(
             text = "Prefix '!': exclude  •  '=': exact match  •  '#': comment",
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
@@ -303,10 +348,9 @@ fun FilterRustEditor(
         Button(
           onClick = {
             val allLines = session.getLines(0, session.lineCount).toMutableList()
-            if (lineIdx in 0 until allLines.size) {
+            if (lineIdx in allLines.indices) {
               allLines[lineIdx] = editedText
-              val newFullText = allLines.joinToString("\n")
-              currentOnTextChanged(newFullText)
+              commitSessionChange(allLines.joinToString("\n"))
             }
             editingLineIndex = null
           },
@@ -319,15 +363,19 @@ fun FilterRustEditor(
           TextButton(
             onClick = {
               val allLines = session.getLines(0, session.lineCount).toMutableList()
-              if (lineIdx in 0 until allLines.size) {
+              if (lineIdx in allLines.indices) {
                 allLines.removeAt(lineIdx)
-                val newFullText = allLines.joinToString("\n")
-                currentOnTextChanged(newFullText)
+                commitSessionChange(allLines.joinToString("\n"))
               }
               editingLineIndex = null
             },
           ) {
-            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+            Icon(
+              imageVector = Icons.Rounded.DeleteOutline,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.error,
+              modifier = Modifier.size(16.dp),
+            )
             Spacer(Modifier.width(4.dp))
             Text("Delete Line", color = MaterialTheme.colorScheme.error)
           }
@@ -342,27 +390,37 @@ fun FilterRustEditor(
 
   // --- Bulk / Raw Edit Dialog ---
   if (isBulkEditOpen) {
-    var rawText by remember { mutableStateOf(filterText) }
+    val sessionSnapshot = remember(sessionRevision, isBulkEditOpen) { session.getFullText() }
+    var rawText by remember(sessionRevision, isBulkEditOpen, sessionSnapshot) {
+      mutableStateOf(sessionSnapshot)
+    }
 
     AlertDialog(
       onDismissRequest = { isBulkEditOpen = false },
-      title = { Text("Edit Raw filter.txt") },
+      shape = MaterialTheme.shapes.large,
+      title = {
+        Text(
+          text = "Edit Raw filter.txt",
+          style = MaterialTheme.typography.titleLarge,
+        )
+      },
       text = {
         OutlinedTextField(
           value = rawText,
           onValueChange = { rawText = it },
-          shape = RoundedCornerShape(12.dp),
-          textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(300.dp)
-            .testTag("filter_bulk_edit_input"),
+          shape = MaterialTheme.shapes.small,
+          textStyle = monoStyles.codeSmall,
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .height(300.dp)
+              .testTag("filter_bulk_edit_input"),
         )
       },
       confirmButton = {
         Button(
           onClick = {
-            currentOnTextChanged(rawText)
+            commitSessionChange(rawText)
             isBulkEditOpen = false
           },
         ) {
@@ -379,7 +437,8 @@ fun FilterRustEditor(
 }
 
 /**
- * Builds syntax-highlighted [AnnotatedString] specifically for `filter.txt` rules.
+ * Builds syntax-highlighted [AnnotatedString] specifically for `filter.txt` rules
+ * using Material You / [SyntaxPalette] semantic colors.
  */
 internal fun buildAnnotatedFilterLine(
   text: String,
@@ -393,25 +452,28 @@ internal fun buildAnnotatedFilterLine(
 
   return buildAnnotatedString {
     append(text)
-    // Base default style
     addStyle(SpanStyle(color = palette.defaultText), 0, text.length)
 
     for (span in spans) {
       val start = span.startCol.coerceIn(0, text.length)
       val end = span.endCol.coerceIn(start, text.length)
       if (start < end) {
-        val (color, fontWeight) = when (span.kind) {
-          NativeTokenSpan.KIND_COMMENT -> palette.comment to FontWeight.Normal
-          NativeTokenSpan.KIND_FILTER_EXCLUSION -> Color(0xFFEF5350) to FontWeight.SemiBold
-          NativeTokenSpan.KIND_FILTER_EXACT -> Color(0xFF26C6DA) to FontWeight.Medium
-          NativeTokenSpan.KIND_FILTER_PATTERN -> palette.memberTarget to FontWeight.Normal
-          else -> palette.defaultText to FontWeight.Normal
-        }
+        val (color, fontWeight, decoration) =
+          when (span.kind) {
+            NativeTokenSpan.KIND_COMMENT -> Triple(palette.comment, FontWeight.Normal, null)
+            NativeTokenSpan.KIND_FILTER_EXCLUSION -> Triple(palette.filterExclusion, FontWeight.SemiBold, null)
+            NativeTokenSpan.KIND_FILTER_EXACT -> Triple(palette.filterExact, FontWeight.Medium, null)
+            NativeTokenSpan.KIND_FILTER_PATTERN -> Triple(palette.filterPattern, FontWeight.Normal, null)
+            NativeTokenSpan.KIND_FILTER_INVALID ->
+              Triple(palette.filterInvalid, FontWeight.SemiBold, TextDecoration.Underline)
+            else -> Triple(palette.defaultText, FontWeight.Normal, null)
+          }
 
         addStyle(
           SpanStyle(
             color = color,
             fontWeight = fontWeight,
+            textDecoration = decoration,
           ),
           start,
           end,
@@ -419,7 +481,6 @@ internal fun buildAnnotatedFilterLine(
       }
     }
 
-    // Highlight search query matches
     if (searchQuery.isNotBlank()) {
       var searchStart = 0
       while (searchStart < text.length) {
@@ -428,7 +489,7 @@ internal fun buildAnnotatedFilterLine(
         val foundEnd = (foundIndex + searchQuery.length).coerceAtMost(text.length)
         addStyle(
           SpanStyle(
-            background = Color(0xFFFFD54F).copy(alpha = 0.5f),
+            background = palette.searchMatchBackground,
             fontWeight = FontWeight.Bold,
           ),
           foundIndex,

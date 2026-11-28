@@ -18,9 +18,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.dex2c.studio.ui.theme.JetBrainsMonoFontFamily
 
 /**
  * Dalvik Smali touch accessory bar providing one-tap symbol/opcode insertion
@@ -61,9 +60,7 @@ fun SymbolQuickBar(
           ) {
             Text(
               text = sym,
-              style = MaterialTheme.typography.labelSmall,
-              fontFamily = JetBrainsMonoFontFamily,
-              fontSize = 12.sp,
+              style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.codeSmall.copy(fontWeight = FontWeight.Medium),
               color = MaterialTheme.colorScheme.onSurface,
             )
           }

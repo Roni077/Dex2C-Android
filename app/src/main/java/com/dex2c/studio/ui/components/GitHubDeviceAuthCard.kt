@@ -362,10 +362,12 @@ private fun DeviceAuthStateBody(
                 ) {
                   Text(
                     text = state.userCode,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 3.sp,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                      fontFamily = JetBrainsMonoFontFamily,
+                      fontWeight = FontWeight.Bold,
+                      letterSpacing = 3.sp,
+                      fontFeatureSettings = "tnum",
+                    ),
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.testTag("${tagPrefix}_device_user_code"),
                   )

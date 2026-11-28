@@ -5,7 +5,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -64,11 +63,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -80,7 +77,6 @@ import com.dex2c.studio.R
 import com.dex2c.studio.apk.BinarySourceType
 import com.dex2c.studio.apk.PickerTab
 import com.dex2c.studio.apk.RecentBinaryItem
-import com.dex2c.studio.nativeengine.DexNativeEngine
 import com.dex2c.studio.ui.DexLoadState
 import com.dex2c.studio.ui.WindowWidthSizeClass
 import com.dex2c.studio.ui.rememberWindowAdaptiveInfo
@@ -90,7 +86,8 @@ import com.dex2c.studio.ui.components.RecentItemIcon
 import com.dex2c.studio.ui.components.TagPill
 import com.dex2c.studio.ui.components.expressivePressScale
 import com.dex2c.studio.ui.components.formatApkSize
-import com.dex2c.studio.ui.theme.JetBrainsMonoFontFamily
+import com.dex2c.studio.ui.theme.LocalIsDarkTheme
+import com.dex2c.studio.ui.theme.LocalMonoTextStyles
 
 @Composable
 fun HomeScreen(
@@ -471,7 +468,10 @@ private fun HeroHomeBanner(
 ) {
   val openInteraction = remember { MutableInteractionSource() }
   val appsInteraction = remember { MutableInteractionSource() }
-  val isLight = !isSystemInDarkTheme() && MaterialTheme.colorScheme.surface.luminance() > 0.5f
+  val isDark = LocalIsDarkTheme.current
+  val heroDrawableRes =
+    if (isDark) R.drawable.img_dex2c_hero_dark
+    else R.drawable.img_dex2c_hero_light
   Surface(
     modifier = Modifier.fillMaxWidth(),
     shape = RoundedCornerShape(24.dp),
@@ -479,28 +479,22 @@ private fun HeroHomeBanner(
   ) {
     Box(modifier = Modifier.fillMaxWidth()) {
       Image(
-        painter = painterResource(id = R.drawable.img_dex2c_hero),
+        painter = painterResource(id = heroDrawableRes),
         contentDescription = stringResource(R.string.hero_banner_desc),
         contentScale = ContentScale.Crop,
-        modifier = Modifier.matchParentSize().then(if (isLight) Modifier.alpha(0.18f) else Modifier),
+        modifier = Modifier.matchParentSize(),
       )
       Box(
         modifier =
           Modifier.matchParentSize()
             .background(
-              Brush.verticalGradient(
+              Brush.horizontalGradient(
                 colors =
-                  if (isLight) {
-                    listOf(
-                      MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.86f),
-                      MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                    )
-                  } else {
-                    listOf(
-                      Color(0xBB070C14),
-                      Color(0xEE09111D),
-                    )
-                  }
+                  listOf(
+                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDark) 0.84f else 0.88f),
+                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDark) 0.48f else 0.52f),
+                    Color.Transparent,
+                  )
               )
             )
       )
@@ -684,24 +678,15 @@ private fun TranspileActionBanner(
           )
         }
         Spacer(Modifier.width(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-          if (DexNativeEngine.isAvailable) {
-            TagPill(
-              text = "⚡ Rust Native",
-              containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-              contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-            )
-          }
-          TagPill(
-            text = stringResource(R.string.home_methods_selected_tag, selectedMethodCount),
-            containerColor =
-              if (selectedMethodCount > 0) MaterialTheme.colorScheme.primaryContainer
-              else MaterialTheme.colorScheme.surfaceContainer,
-            contentColor =
-              if (selectedMethodCount > 0) MaterialTheme.colorScheme.onPrimaryContainer
-              else MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
+        TagPill(
+          text = stringResource(R.string.home_methods_selected_tag, selectedMethodCount),
+          containerColor =
+            if (selectedMethodCount > 0) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surfaceContainer,
+          contentColor =
+            if (selectedMethodCount > 0) MaterialTheme.colorScheme.onPrimaryContainer
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
       }
 
       Row(
@@ -888,9 +873,8 @@ fun RecentApksBottomSheet(
                       Spacer(Modifier.height(2.dp))
                       Text(
                         text = item.packageName,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        style = LocalMonoTextStyles.current.badgeMono,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                       )

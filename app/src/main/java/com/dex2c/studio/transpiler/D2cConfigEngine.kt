@@ -30,6 +30,7 @@ object FilterRuleEngine {
     val excludes = mutableListOf<Regex>()
     val exactMatches = mutableSetOf<String>()
     val invalid = mutableListOf<String>()
+    var hasIncludeDirective = false
 
     config.filterRulesText.lineSequence().forEach { rawLine ->
       val line = rawLine.trim()
@@ -44,6 +45,9 @@ object FilterRuleEngine {
       val isExclude = line.startsWith("!")
       val pattern = if (isExclude) line.substring(1).trim() else line
       if (pattern.isEmpty()) return@forEach
+      if (!isExclude) {
+        hasIncludeDirective = true
+      }
 
       val compiled = runCatching { Regex(pattern) }.getOrNull()
       if (compiled == null) {
@@ -56,7 +60,7 @@ object FilterRuleEngine {
     }
 
     val hasCatchAllInclude =
-      (includes.isEmpty() && exactMatches.isEmpty()) || includes.any { it.pattern == ".*" || it.pattern == "^.*$" }
+      (!hasIncludeDirective && exactMatches.isEmpty()) || includes.any { it.pattern == ".*" || it.pattern == "^.*$" }
 
     val matchedIds = linkedSetOf<String>()
     val matchedClasses = linkedSetOf<String>()
@@ -102,10 +106,10 @@ object FilterRuleEngine {
         .lines()
         .map { it.trim() }
         .filter { it.isNotEmpty() && !it.startsWith("#") }
-    if (ruleLines.isEmpty()) return null
 
     val matchedIds = linkedSetOf<String>()
     val matchedClasses = linkedSetOf<String>()
+    val invalidRules = linkedSetOf<String>()
     var skippedInits = 0
 
     for (dex in dexFiles) {
@@ -118,6 +122,7 @@ object FilterRuleEngine {
           skipSynthetic = config.skipSynthetic,
         ) ?: return null
 
+      invalidRules.addAll(nativeResult.invalidRules)
       val matchedClassIndices = nativeResult.matchedClassIndices
       val matchedMethodIndices = nativeResult.matchedMethodIndices
 
@@ -142,7 +147,7 @@ object FilterRuleEngine {
       matchedMethodIds = matchedIds,
       matchedClassCount = matchedClasses.size,
       skippedInitCount = skippedInits,
-      invalidRules = emptyList(),
+      invalidRules = invalidRules.toList(),
       matchedClassKeys = matchedClasses,
     )
   }

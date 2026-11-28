@@ -303,7 +303,6 @@ fun Dex2cApp(
   val isCompilingDex by viewModel.isCompilingDex.collectAsStateWithLifecycle()
   val lastCompileError by viewModel.lastCompileError.collectAsStateWithLifecycle()
   val dexEditUndoPrompt by viewModel.dexEditUndoPrompt.collectAsStateWithLifecycle()
-  var pendingSmaliExportText by remember { mutableStateOf<String?>(null) }
 
   val appSettings by viewModel.appSettings.collectAsStateWithLifecycle()
   val appSettingsHydrated by viewModel.appSettingsHydrated.collectAsStateWithLifecycle()
@@ -398,15 +397,6 @@ fun Dex2cApp(
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
       if (uri != null) {
         viewModel.importDccCfgFromUri(uri)
-      }
-    }
-
-  val exportSmaliLauncher =
-    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-      val text = pendingSmaliExportText
-      pendingSmaliExportText = null
-      if (uri != null && text != null) {
-        viewModel.exportSmaliToUri(uri, text)
       }
     }
 
@@ -901,11 +891,6 @@ fun Dex2cApp(
                     navController.popBackStack()
                   },
                   smaliSyntaxTheme = appSettings.smaliSyntaxTheme,
-                  onCopySmali = { copyText(it) },
-                  onExportSmali = { fileName, smaliText ->
-                    pendingSmaliExportText = smaliText
-                    exportSmaliLauncher.launch(fileName)
-                  },
                   dexEditingEnabled = BuildConfig.ENABLE_DEX_EDITING,
                 )
               }

@@ -1,12 +1,15 @@
 package com.dex2c.studio.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.dex2c.studio.cloud.JsonMini
 import com.dex2c.studio.transpiler.DEFAULT_FILTER_RULES
 import com.dex2c.studio.transpiler.JniBindingStyle
 import com.dex2c.studio.transpiler.LEGACY_DEFAULT_FILTER_RULES
@@ -35,6 +38,8 @@ class TranspilerPreferences(private val context: Context) {
     val FORCE_CUSTOM_LOADER = booleanPreferencesKey("force_custom_loader")
     val TARGET_ABIS = stringSetPreferencesKey("target_abis")
     val FILTER_RULES_TEXT = stringPreferencesKey("filter_rules_text")
+    val FILTER_RULES_BY_PACKAGE_JSON = stringPreferencesKey("filter_rules_by_package_json")
+    val ACTIVE_FILTER_PACKAGE = stringPreferencesKey("active_filter_package")
     val MODULE_NAME = stringPreferencesKey("module_name")
 
     // OLLVM Compiler Hardening Keys
@@ -53,81 +58,178 @@ class TranspilerPreferences(private val context: Context) {
     val OLLVM_CUSTOM_FLAGS = stringPreferencesKey("ollvm_custom_flags")
   }
 
-  val configFlow: Flow<TranspilerConfig> =
-    context.dataStore.data.map { prefs ->
-      val defaults = TranspilerConfig()
-      val storedFilter = prefs[Keys.FILTER_RULES_TEXT]?.trim()
-      val resolvedFilter =
-        if (storedFilter.isNullOrEmpty() || storedFilter == LEGACY_DEFAULT_FILTER_RULES.trim()) {
-          DEFAULT_FILTER_RULES
-        } else {
-          prefs[Keys.FILTER_RULES_TEXT] ?: defaults.filterRulesText
-        }
-      val resolvedOllvm =
-        OllvmConfig(
-          enabled = prefs[Keys.OLLVM_ENABLED] ?: defaults.ollvm.enabled,
-          preset = prefs[Keys.OLLVM_PRESET]?.let { runCatching { OllvmPreset.valueOf(it) }.getOrNull() } ?: defaults.ollvm.preset,
-          controlFlowFlattening = prefs[Keys.OLLVM_FLA] ?: defaults.ollvm.controlFlowFlattening,
-          instructionSubstitution = prefs[Keys.OLLVM_SUB] ?: defaults.ollvm.instructionSubstitution,
-          subLoop = prefs[Keys.OLLVM_SUB_LOOP] ?: defaults.ollvm.subLoop,
-          bogusControlFlow = prefs[Keys.OLLVM_BCF] ?: defaults.ollvm.bogusControlFlow,
-          bcfLoop = prefs[Keys.OLLVM_BCF_LOOP] ?: defaults.ollvm.bcfLoop,
-          bcfProb = prefs[Keys.OLLVM_BCF_PROB] ?: defaults.ollvm.bcfProb,
-          basicBlockSplit = prefs[Keys.OLLVM_SPLIT] ?: defaults.ollvm.basicBlockSplit,
-          splitNum = prefs[Keys.OLLVM_SPLIT_NUM] ?: defaults.ollvm.splitNum,
-          stringObfuscation = prefs[Keys.OLLVM_SOBF] ?: defaults.ollvm.stringObfuscation,
-          align16KbPages = prefs[Keys.OLLVM_16KB_PAGES] ?: defaults.ollvm.align16KbPages,
-          customFlags = prefs[Keys.OLLVM_CUSTOM_FLAGS] ?: defaults.ollvm.customFlags,
-        )
-
-      TranspilerConfig(
-        jniStyle = prefs[Keys.JNI_STYLE]?.let { runCatching { JniBindingStyle.valueOf(it) }.getOrNull() } ?: defaults.jniStyle,
-        targetLanguage = prefs[Keys.TARGET_LANG]?.let { runCatching { TargetCLanguage.valueOf(it) }.getOrNull() } ?: defaults.targetLanguage,
-        stringEncryption = prefs[Keys.STRING_XOR] ?: defaults.stringEncryption,
-        controlFlowFlattening = prefs[Keys.CF_FLATTENING] ?: defaults.controlFlowFlattening,
-        nullCheckGuards = prefs[Keys.NULL_GUARDS] ?: defaults.nullCheckGuards,
-        allowInit = prefs[Keys.ALLOW_INIT] ?: defaults.allowInit,
-        skipSynthetic = prefs[Keys.SKIP_SYNTHETIC] ?: defaults.skipSynthetic,
-        loaderMode = prefs[Keys.LOADER_MODE]?.let { runCatching { LoaderMode.valueOf(it) }.getOrNull() } ?: defaults.loaderMode,
-        customLoaderClass = prefs[Keys.CUSTOM_LOADER] ?: defaults.customLoaderClass,
-        forceCustomLoader = prefs[Keys.FORCE_CUSTOM_LOADER] ?: defaults.forceCustomLoader,
-        targetAbis = prefs[Keys.TARGET_ABIS]?.takeIf { it.isNotEmpty() } ?: defaults.targetAbis,
-        filterRulesText = resolvedFilter,
-        moduleName = prefs[Keys.MODULE_NAME] ?: defaults.moduleName,
-        ollvm = resolvedOllvm,
+  private fun readConfig(prefs: Preferences): TranspilerConfig {
+    val defaults = TranspilerConfig()
+    val hasStoredFilter = prefs.contains(Keys.FILTER_RULES_TEXT)
+    val rawFilter = prefs[Keys.FILTER_RULES_TEXT]
+    val resolvedFilter =
+      when {
+        !hasStoredFilter || rawFilter == null -> DEFAULT_FILTER_RULES
+        rawFilter.trim() == LEGACY_DEFAULT_FILTER_RULES.trim() -> DEFAULT_FILTER_RULES
+        else -> rawFilter
+      }
+    val resolvedOllvm =
+      OllvmConfig(
+        enabled = prefs[Keys.OLLVM_ENABLED] ?: defaults.ollvm.enabled,
+        preset =
+          prefs[Keys.OLLVM_PRESET]?.let { runCatching { OllvmPreset.valueOf(it) }.getOrNull() }
+            ?: defaults.ollvm.preset,
+        controlFlowFlattening = prefs[Keys.OLLVM_FLA] ?: defaults.ollvm.controlFlowFlattening,
+        instructionSubstitution = prefs[Keys.OLLVM_SUB] ?: defaults.ollvm.instructionSubstitution,
+        subLoop = prefs[Keys.OLLVM_SUB_LOOP] ?: defaults.ollvm.subLoop,
+        bogusControlFlow = prefs[Keys.OLLVM_BCF] ?: defaults.ollvm.bogusControlFlow,
+        bcfLoop = prefs[Keys.OLLVM_BCF_LOOP] ?: defaults.ollvm.bcfLoop,
+        bcfProb = prefs[Keys.OLLVM_BCF_PROB] ?: defaults.ollvm.bcfProb,
+        basicBlockSplit = prefs[Keys.OLLVM_SPLIT] ?: defaults.ollvm.basicBlockSplit,
+        splitNum = prefs[Keys.OLLVM_SPLIT_NUM] ?: defaults.ollvm.splitNum,
+        stringObfuscation = prefs[Keys.OLLVM_SOBF] ?: defaults.ollvm.stringObfuscation,
+        align16KbPages = prefs[Keys.OLLVM_16KB_PAGES] ?: defaults.ollvm.align16KbPages,
+        customFlags = prefs[Keys.OLLVM_CUSTOM_FLAGS] ?: defaults.ollvm.customFlags,
       )
+
+    return TranspilerConfig(
+      jniStyle =
+        prefs[Keys.JNI_STYLE]?.let { runCatching { JniBindingStyle.valueOf(it) }.getOrNull() }
+          ?: defaults.jniStyle,
+      targetLanguage =
+        prefs[Keys.TARGET_LANG]?.let { runCatching { TargetCLanguage.valueOf(it) }.getOrNull() }
+          ?: defaults.targetLanguage,
+      stringEncryption = prefs[Keys.STRING_XOR] ?: defaults.stringEncryption,
+      controlFlowFlattening = prefs[Keys.CF_FLATTENING] ?: defaults.controlFlowFlattening,
+      nullCheckGuards = prefs[Keys.NULL_GUARDS] ?: defaults.nullCheckGuards,
+      allowInit = prefs[Keys.ALLOW_INIT] ?: defaults.allowInit,
+      skipSynthetic = prefs[Keys.SKIP_SYNTHETIC] ?: defaults.skipSynthetic,
+      loaderMode =
+        prefs[Keys.LOADER_MODE]?.let { runCatching { LoaderMode.valueOf(it) }.getOrNull() }
+          ?: defaults.loaderMode,
+      customLoaderClass = prefs[Keys.CUSTOM_LOADER] ?: defaults.customLoaderClass,
+      forceCustomLoader = prefs[Keys.FORCE_CUSTOM_LOADER] ?: defaults.forceCustomLoader,
+      targetAbis = prefs[Keys.TARGET_ABIS]?.takeIf { it.isNotEmpty() } ?: defaults.targetAbis,
+      filterRulesText = resolvedFilter,
+      moduleName = prefs[Keys.MODULE_NAME] ?: defaults.moduleName,
+      ollvm = resolvedOllvm,
+    )
+  }
+
+  private fun writeConfig(prefs: MutablePreferences, config: TranspilerConfig) {
+    prefs[Keys.JNI_STYLE] = config.jniStyle.name
+    prefs[Keys.TARGET_LANG] = config.targetLanguage.name
+    prefs[Keys.STRING_XOR] = config.stringEncryption
+    prefs[Keys.CF_FLATTENING] = config.controlFlowFlattening
+    prefs[Keys.NULL_GUARDS] = config.nullCheckGuards
+    prefs[Keys.ALLOW_INIT] = config.allowInit
+    prefs[Keys.SKIP_SYNTHETIC] = config.skipSynthetic
+    prefs[Keys.LOADER_MODE] = config.loaderMode.name
+    prefs[Keys.CUSTOM_LOADER] = config.customLoaderClass
+    prefs[Keys.FORCE_CUSTOM_LOADER] = config.forceCustomLoader
+    prefs[Keys.TARGET_ABIS] = config.targetAbis
+    prefs[Keys.FILTER_RULES_TEXT] = config.filterRulesText
+    prefs[Keys.MODULE_NAME] = config.moduleName
+
+    // Keep per-APK filter map synced whenever an active package scope exists.
+    val activePkg = prefs[Keys.ACTIVE_FILTER_PACKAGE]?.trim()?.takeIf { it.isNotEmpty() }
+    if (activePkg != null) {
+      val map = parsePackageFilterMap(prefs[Keys.FILTER_RULES_BY_PACKAGE_JSON]).toMutableMap()
+      map[activePkg] = config.filterRulesText
+      prefs[Keys.FILTER_RULES_BY_PACKAGE_JSON] = encodePackageFilterMap(map)
     }
+
+    // OLLVM
+    prefs[Keys.OLLVM_ENABLED] = config.ollvm.enabled
+    prefs[Keys.OLLVM_PRESET] = config.ollvm.preset.name
+    prefs[Keys.OLLVM_FLA] = config.ollvm.controlFlowFlattening
+    prefs[Keys.OLLVM_SUB] = config.ollvm.instructionSubstitution
+    prefs[Keys.OLLVM_SUB_LOOP] = config.ollvm.subLoop
+    prefs[Keys.OLLVM_BCF] = config.ollvm.bogusControlFlow
+    prefs[Keys.OLLVM_BCF_LOOP] = config.ollvm.bcfLoop
+    prefs[Keys.OLLVM_BCF_PROB] = config.ollvm.bcfProb
+    prefs[Keys.OLLVM_SPLIT] = config.ollvm.basicBlockSplit
+    prefs[Keys.OLLVM_SPLIT_NUM] = config.ollvm.splitNum
+    prefs[Keys.OLLVM_SOBF] = config.ollvm.stringObfuscation
+    prefs[Keys.OLLVM_16KB_PAGES] = config.ollvm.align16KbPages
+    prefs[Keys.OLLVM_CUSTOM_FLAGS] = config.ollvm.customFlags
+  }
+
+  val configFlow: Flow<TranspilerConfig> =
+    context.dataStore.data.map { prefs -> readConfig(prefs) }
 
   suspend fun saveConfig(config: TranspilerConfig) {
-    context.dataStore.edit { prefs ->
-      prefs[Keys.JNI_STYLE] = config.jniStyle.name
-      prefs[Keys.TARGET_LANG] = config.targetLanguage.name
-      prefs[Keys.STRING_XOR] = config.stringEncryption
-      prefs[Keys.CF_FLATTENING] = config.controlFlowFlattening
-      prefs[Keys.NULL_GUARDS] = config.nullCheckGuards
-      prefs[Keys.ALLOW_INIT] = config.allowInit
-      prefs[Keys.SKIP_SYNTHETIC] = config.skipSynthetic
-      prefs[Keys.LOADER_MODE] = config.loaderMode.name
-      prefs[Keys.CUSTOM_LOADER] = config.customLoaderClass
-      prefs[Keys.FORCE_CUSTOM_LOADER] = config.forceCustomLoader
-      prefs[Keys.TARGET_ABIS] = config.targetAbis
-      prefs[Keys.FILTER_RULES_TEXT] = config.filterRulesText
-      prefs[Keys.MODULE_NAME] = config.moduleName
+    context.dataStore.edit { prefs -> writeConfig(prefs, config) }
+  }
 
-      // OLLVM
-      prefs[Keys.OLLVM_ENABLED] = config.ollvm.enabled
-      prefs[Keys.OLLVM_PRESET] = config.ollvm.preset.name
-      prefs[Keys.OLLVM_FLA] = config.ollvm.controlFlowFlattening
-      prefs[Keys.OLLVM_SUB] = config.ollvm.instructionSubstitution
-      prefs[Keys.OLLVM_SUB_LOOP] = config.ollvm.subLoop
-      prefs[Keys.OLLVM_BCF] = config.ollvm.bogusControlFlow
-      prefs[Keys.OLLVM_BCF_LOOP] = config.ollvm.bcfLoop
-      prefs[Keys.OLLVM_BCF_PROB] = config.ollvm.bcfProb
-      prefs[Keys.OLLVM_SPLIT] = config.ollvm.basicBlockSplit
-      prefs[Keys.OLLVM_SPLIT_NUM] = config.ollvm.splitNum
-      prefs[Keys.OLLVM_SOBF] = config.ollvm.stringObfuscation
-      prefs[Keys.OLLVM_16KB_PAGES] = config.ollvm.align16KbPages
-      prefs[Keys.OLLVM_CUSTOM_FLAGS] = config.ollvm.customFlags
+  /**
+   * Atomically transforms persisted [TranspilerConfig] inside a single DataStore transaction,
+   * eliminating concurrent read-modify-write races that could overwrite newer filter rules.
+   */
+  suspend fun updateConfig(transform: (TranspilerConfig) -> TranspilerConfig): TranspilerConfig {
+    var updated = TranspilerConfig()
+    context.dataStore.edit { prefs ->
+      updated = transform(readConfig(prefs))
+      writeConfig(prefs, updated)
     }
+    return updated
+  }
+
+  /**
+   * Scopes `filter.txt` persistence per APK package name cleanly.
+   * Saves the outgoing package's rules and loads either the incoming package's saved rules
+   * or a fresh [DEFAULT_FILTER_RULES].
+   */
+  suspend fun switchActiveApkPackage(packageName: String?): TranspilerConfig {
+    val targetPkg = packageName?.trim()?.takeIf { it.isNotEmpty() }
+    var updated = TranspilerConfig()
+    context.dataStore.edit { prefs ->
+      val currentCfg = readConfig(prefs)
+      val prevPkg = prefs[Keys.ACTIVE_FILTER_PACKAGE]?.trim()?.takeIf { it.isNotEmpty() }
+      val map = parsePackageFilterMap(prefs[Keys.FILTER_RULES_BY_PACKAGE_JSON]).toMutableMap()
+
+      if (prevPkg != null && prevPkg != targetPkg) {
+        map[prevPkg] = currentCfg.filterRulesText
+      }
+
+      val nextFilterText =
+        if (targetPkg != null) {
+          if (targetPkg == prevPkg) currentCfg.filterRulesText
+          else map[targetPkg] ?: DEFAULT_FILTER_RULES
+        } else {
+          currentCfg.filterRulesText
+        }
+
+      if (targetPkg != null) {
+        prefs[Keys.ACTIVE_FILTER_PACKAGE] = targetPkg
+        map[targetPkg] = nextFilterText
+      } else {
+        prefs.remove(Keys.ACTIVE_FILTER_PACKAGE)
+      }
+
+      if (map.size > MAX_CACHED_PACKAGE_FILTERS) {
+        val keysToDrop = map.keys.filter { it != targetPkg }.take(map.size - MAX_CACHED_PACKAGE_FILTERS)
+        keysToDrop.forEach { map.remove(it) }
+      }
+
+      prefs[Keys.FILTER_RULES_BY_PACKAGE_JSON] = encodePackageFilterMap(map)
+      updated = currentCfg.copy(filterRulesText = nextFilterText)
+      writeConfig(prefs, updated)
+    }
+    return updated
+  }
+
+  private fun parsePackageFilterMap(rawJson: String?): Map<String, String> {
+    if (rawJson.isNullOrBlank()) return emptyMap()
+    return runCatching {
+      JsonMini.parseObject(rawJson)
+        .mapNotNull { (k, v) ->
+          val text = v as? String ?: return@mapNotNull null
+          k to text
+        }
+        .toMap(linkedMapOf())
+    }.getOrDefault(emptyMap())
+  }
+
+  private fun encodePackageFilterMap(map: Map<String, String>): String =
+    JsonMini.objectJson(map.entries.map { (k, v) -> k to v })
+
+  private companion object {
+    const val MAX_CACHED_PACKAGE_FILTERS = 40
   }
 }
