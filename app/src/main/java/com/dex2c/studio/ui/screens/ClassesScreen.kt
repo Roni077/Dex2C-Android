@@ -95,6 +95,7 @@ import com.dex2c.studio.dex.formatAccessFlags
 import com.dex2c.studio.data.EditorEngineType
 import com.dex2c.studio.ui.theme.LocalEditorSettings
 import com.dex2c.studio.ui.SmaliClassUiState
+import com.dex2c.studio.ui.components.ClassMethodsSelectorSheet
 import com.dex2c.studio.ui.components.ClassSelectionHeader
 import com.dex2c.studio.ui.components.SmaliRustEditor
 import com.dex2c.studio.ui.components.SmaliSoraEditor
@@ -384,6 +385,10 @@ fun ClassesScreen(
   onSelectAllClasses: ((List<DexClassInfo>) -> Unit)? = null,
   onDeselectAllClasses: ((List<DexClassInfo>?) -> Unit)? = null,
   onInvertClassSelection: ((List<DexClassInfo>) -> Unit)? = null,
+  onSelectAllMethodsInClass: ((DexClassInfo) -> Unit)? = null,
+  onDeselectAllMethodsInClass: ((DexClassInfo) -> Unit)? = null,
+  onInvertClassMethodSelection: ((DexClassInfo) -> Unit)? = null,
+  onClearAllFilters: (() -> Unit)? = null,
   smaliClassState: SmaliClassUiState? = null,
   smaliSyntaxTheme: SmaliSyntaxTheme? = null,
   onSelectClassInTwoPane: ((DexClassInfo) -> Unit)? = null,
@@ -400,10 +405,12 @@ fun ClassesScreen(
   val manualExpandedPackages = remember { mutableStateMapOf<String, Boolean>() }
   val searchCollapsedPackages = remember { mutableStateMapOf<String, Boolean>() }
 
+  val selectionSourceClasses =
+    (loadState as? DexLoadState.Ready)?.mergedClasses?.ifEmpty { classes } ?: classes
   val selectedClassesList =
-    remember(showSelectedClassesDialog, classes, selectedMethodIds) {
+    remember(showSelectedClassesDialog, selectionSourceClasses, selectedMethodIds) {
       if (showSelectedClassesDialog) {
-        classes.filter { cls -> cls.allMethods.any { it.id in selectedMethodIds } }
+        selectionSourceClasses.filter { cls -> cls.allMethods.any { it.id in selectedMethodIds } }
       } else {
         emptyList()
       }
@@ -694,7 +701,9 @@ fun ClassesScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
-              TextButton(onClick = onResetExtraFilters) {
+              TextButton(
+                onClick = { onClearAllFilters?.invoke() ?: onResetExtraFilters() },
+              ) {
                 Text("Reset Filters")
               }
             }
@@ -727,6 +736,7 @@ fun ClassesScreen(
                     selectedMethodIds = selectedMethodIds,
                     methodScopeFilter = filterState.methodScopeFilter,
                     allowInit = allowInit,
+                    skipSynthetic = config.skipSynthetic,
                     onToggleExpand = {
                       if (autoExpandPackages) {
                         searchCollapsedPackages[item.group.packageName] = item.expanded
@@ -755,6 +765,7 @@ fun ClassesScreen(
                     selectedMethodIds = selectedMethodIds,
                     methodScopeFilter = filterState.methodScopeFilter,
                     allowInit = allowInit,
+                    skipSynthetic = config.skipSynthetic,
                     onToggleClassSelect = {
                       showSelectionCheckboxes = true
                       onToggleClassSelection(item.dexClass)
@@ -796,8 +807,14 @@ fun ClassesScreen(
             state = smaliClassState,
             syntaxTheme = smaliSyntaxTheme,
             selectedMethodIds = selectedMethodIds,
+            allowInit = allowInit,
+            skipSynthetic = config.skipSynthetic,
             onToggleClassSelection = onToggleClassSelection,
             onToggleMethodSelection = onToggleMethodSelection,
+            onSelectAllMethodsInClass = onSelectAllMethodsInClass,
+            onDeselectAllMethodsInClass = onDeselectAllMethodsInClass,
+            onInvertClassMethodSelection = onInvertClassMethodSelection,
+            onInspectMethod = onInspectMethod,
             onInspectClassSmali = onInspectClassSmali,
           )
         }
@@ -824,7 +841,7 @@ fun ClassesScreen(
           onFilterSelected = { showSelectedClassesDialog = true },
           onClearSelection = {
             if (onDeselectAllClasses != null) {
-              onDeselectAllClasses(classes)
+              onDeselectAllClasses(null)
             } else {
               onTogglePackageSelection(emptyList())
             }
@@ -847,7 +864,7 @@ fun ClassesScreen(
           showSelectedClassesDialog = false
           showSelectionCheckboxes = false
           if (onDeselectAllClasses != null) {
-            onDeselectAllClasses(classes)
+            onDeselectAllClasses(null)
           } else {
             onTogglePackageSelection(emptyList())
           }
@@ -862,8 +879,14 @@ private fun ClassesDetailPane(
   state: SmaliClassUiState?,
   syntaxTheme: SmaliSyntaxTheme?,
   selectedMethodIds: Set<String>,
+  allowInit: Boolean,
+  skipSynthetic: Boolean,
   onToggleClassSelection: (DexClassInfo) -> Unit,
   onToggleMethodSelection: (String) -> Unit,
+  onSelectAllMethodsInClass: ((DexClassInfo) -> Unit)?,
+  onDeselectAllMethodsInClass: ((DexClassInfo) -> Unit)?,
+  onInvertClassMethodSelection: ((DexClassInfo) -> Unit)?,
+  onInspectMethod: (DexClassInfo, DexEncodedMethod) -> Unit,
   onInspectClassSmali: (DexClassInfo) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -935,6 +958,38 @@ private fun ClassesDetailPane(
       is SmaliClassUiState.Ready -> {
         val dexClass = state.dexClass
         val accessLabel = formatAccessFlags(dexClass.accessFlags).ifBlank { "public" }
+        var showMethodsSheet by remember(dexClass) { mutableStateOf(false) }
+        var focusedLineIndex by remember(dexClass) { mutableStateOf<Int?>(null) }
+
+        val triggerSelectAll: () -> Unit = {
+          if (onSelectAllMethodsInClass != null) {
+            onSelectAllMethodsInClass(dexClass)
+          } else {
+            val methods =
+              dexClass.allMethods
+                .filter { it.isSelectableForTranspilation(allowInit, skipSynthetic) }
+                .ifEmpty { dexClass.allMethods }
+            methods.forEach { if (it.id !in selectedMethodIds) onToggleMethodSelection(it.id) }
+          }
+        }
+        val triggerDeselectAll: () -> Unit = {
+          if (onDeselectAllMethodsInClass != null) {
+            onDeselectAllMethodsInClass(dexClass)
+          } else {
+            dexClass.allMethods.forEach { if (it.id in selectedMethodIds) onToggleMethodSelection(it.id) }
+          }
+        }
+        val triggerInvertSelection: () -> Unit = {
+          if (onInvertClassMethodSelection != null) {
+            onInvertClassMethodSelection(dexClass)
+          } else {
+            val methods =
+              dexClass.allMethods
+                .filter { it.isSelectableForTranspilation(allowInit, skipSynthetic) }
+                .ifEmpty { dexClass.allMethods }
+            methods.forEach { onToggleMethodSelection(it.id) }
+          }
+        }
 
         Column(modifier = Modifier.fillMaxSize().padding(10.dp)) {
           // Top row: Class title + full screen action
@@ -997,19 +1052,12 @@ private fun ClassesDetailPane(
             dexClass = dexClass,
             selectedMethodIds = selectedMethodIds,
             onToggleSelectClass = { onToggleClassSelection(dexClass) },
-            onSelectAllMethods = {
-              val methods = (dexClass.directMethods + dexClass.virtualMethods).ifEmpty { dexClass.allMethods }
-              methods.forEach { if (it.id !in selectedMethodIds) onToggleMethodSelection(it.id) }
-            },
-            onDeselectAllMethods = {
-              val methods = (dexClass.directMethods + dexClass.virtualMethods).ifEmpty { dexClass.allMethods }
-              methods.forEach { if (it.id in selectedMethodIds) onToggleMethodSelection(it.id) }
-            },
-            onInvertMethodSelection = {
-              val methods = (dexClass.directMethods + dexClass.virtualMethods).ifEmpty { dexClass.allMethods }
-              methods.forEach { onToggleMethodSelection(it.id) }
-            },
-            onOpenMethodsSheet = { onInspectClassSmali(dexClass) },
+            onSelectAllMethods = triggerSelectAll,
+            onDeselectAllMethods = triggerDeselectAll,
+            onInvertMethodSelection = triggerInvertSelection,
+            onOpenMethodsSheet = { showMethodsSheet = true },
+            allowInit = allowInit,
+            skipSynthetic = skipSynthetic,
           )
 
           Spacer(Modifier.height(4.dp))
@@ -1019,7 +1067,7 @@ private fun ClassesDetailPane(
               SmaliRustEditor(
                 text = state.smaliText,
                 isReadOnly = true,
-                activeLineIndex = null,
+                activeLineIndex = focusedLineIndex,
                 onLineClick = {},
                 onLabelJump = {},
                 syntaxTheme = activeSyntaxTheme,
@@ -1032,7 +1080,7 @@ private fun ClassesDetailPane(
               SmaliSoraEditor(
                 text = state.smaliText,
                 isReadOnly = true,
-                activeLineIndex = null,
+                activeLineIndex = focusedLineIndex,
                 onLineClick = {},
                 onLabelJump = {},
                 syntaxTheme = activeSyntaxTheme,
@@ -1043,6 +1091,24 @@ private fun ClassesDetailPane(
               )
             }
           }
+        }
+
+        if (showMethodsSheet) {
+          ClassMethodsSelectorSheet(
+            dexClass = dexClass,
+            methodSpans = state.methodSpans,
+            selectedMethodIds = selectedMethodIds,
+            onToggleMethodSelection = onToggleMethodSelection,
+            onSelectAllMethods = triggerSelectAll,
+            onDeselectAllMethods = triggerDeselectAll,
+            onInvertMethodSelection = triggerInvertSelection,
+            onJumpToSpan = { span -> focusedLineIndex = span.startLineIndex },
+            onInspectMethodC = { method ->
+              showMethodsSheet = false
+              onInspectMethod(dexClass, method)
+            },
+            onDismiss = { showMethodsSheet = false },
+          )
         }
       }
     }

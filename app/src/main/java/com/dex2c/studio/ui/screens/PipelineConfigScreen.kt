@@ -360,7 +360,18 @@ private fun LoaderFlagsCard(
           }
         SegmentedButton(
           selected = config.loaderMode == mode,
-          onClick = { onUpdateConfig { it.copy(loaderMode = mode) } },
+          onClick = {
+            onUpdateConfig { current ->
+              when (mode) {
+                LoaderMode.MANUAL_LOAD_LIBRARY ->
+                  current.copy(loaderMode = mode, forceCustomLoader = false)
+                LoaderMode.CUSTOM_LOADER ->
+                  current.copy(loaderMode = mode, forceCustomLoader = true)
+                LoaderMode.AUTO_APP_OR_CUSTOM ->
+                  current.copy(loaderMode = mode)
+              }
+            }
+          },
           shape = SegmentedButtonDefaults.itemShape(idx, LoaderMode.entries.size),
           modifier = Modifier.testTag("loader_mode_${mode.name}"),
         ) {
@@ -377,9 +388,11 @@ private fun LoaderFlagsCard(
       overflow = TextOverflow.Ellipsis,
     )
     Spacer(Modifier.height(8.dp))
+    val customLoaderEditable = config.loaderMode != LoaderMode.MANUAL_LOAD_LIBRARY
     OutlinedTextField(
       value = config.customLoaderClass,
       onValueChange = { v -> onUpdateConfig { it.copy(customLoaderClass = v) } },
+      enabled = customLoaderEditable,
       label = { Text(stringResource(R.string.config_custom_loader)) },
       singleLine = true,
       shape = RoundedCornerShape(14.dp),
@@ -390,7 +403,8 @@ private fun LoaderFlagsCard(
     ToggleSettingRow(
       title = stringResource(R.string.config_force_custom_loader),
       subtitle = stringResource(R.string.config_force_custom_loader_desc),
-      checked = config.forceCustomLoader,
+      checked = customLoaderEditable && config.forceCustomLoader,
+      enabled = customLoaderEditable,
       onCheckedChange = { v -> onUpdateConfig { it.copy(forceCustomLoader = v) } },
       testTag = "switch_force_custom_loader",
     )
@@ -609,6 +623,16 @@ private fun OllvmHardeningStudioCard(
         onUpdateConfig { it.copy(ollvm = it.ollvm.copy(enabled = v)) }
       },
       testTag = "switch_ollvm_enable",
+    )
+
+    ToggleSettingRow(
+      title = stringResource(R.string.config_ollvm_16kb),
+      subtitle = stringResource(R.string.config_ollvm_16kb_desc),
+      checked = ollvm.align16KbPages,
+      onCheckedChange = { v ->
+        onUpdateConfig { it.copy(ollvm = it.ollvm.copy(align16KbPages = v)) }
+      },
+      testTag = "switch_ollvm_16kb",
     )
 
     if (ollvm.enabled) {
@@ -838,16 +862,6 @@ private fun OllvmHardeningStudioCard(
             testTag = "switch_ollvm_sobf",
           )
 
-          ToggleSettingRow(
-            title = stringResource(R.string.config_ollvm_16kb),
-            subtitle = stringResource(R.string.config_ollvm_16kb_desc),
-            checked = ollvm.align16KbPages,
-            onCheckedChange = { v ->
-              onUpdateConfig { it.copy(ollvm = it.ollvm.copy(align16KbPages = v, preset = OllvmPreset.CUSTOM)) }
-            },
-            testTag = "switch_ollvm_16kb",
-          )
-
           Spacer(Modifier.height(6.dp))
           OutlinedTextField(
             value = ollvm.customFlags,
@@ -942,21 +956,32 @@ private fun ToggleSettingRow(
   checked: Boolean,
   onCheckedChange: (Boolean) -> Unit,
   testTag: String,
+  enabled: Boolean = true,
 ) {
   Row(
     modifier =
       Modifier.fillMaxWidth()
-        .clickable { onCheckedChange(!checked) }
+        .clickable(enabled = enabled) { onCheckedChange(!checked) }
         .padding(vertical = 4.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {
     Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-      Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Text(
+        title,
+        style = MaterialTheme.typography.titleSmall,
+        color =
+          if (enabled) MaterialTheme.colorScheme.onSurface
+          else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
       Text(
         text = subtitle,
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color =
+          if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
+          else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
       )
@@ -964,6 +989,7 @@ private fun ToggleSettingRow(
     Switch(
       checked = checked,
       onCheckedChange = onCheckedChange,
+      enabled = enabled,
       modifier = Modifier.testTag(testTag),
     )
   }

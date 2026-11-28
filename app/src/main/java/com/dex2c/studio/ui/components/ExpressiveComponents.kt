@@ -66,12 +66,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.dex2c.studio.R
 import com.dex2c.studio.data.CURATED_ACCENT_PRESETS
 import com.dex2c.studio.data.isValidHexColor
 import com.dex2c.studio.data.normalizeHexColor
-import com.dex2c.studio.ui.theme.JetBrainsMonoFontFamily
+import com.dex2c.studio.ui.theme.LocalMonoTextStyles
 import com.dex2c.studio.ui.theme.M3TonalColorEngine
 
 object ExpressiveMotion {
@@ -156,7 +159,7 @@ fun ExpressiveTonalCard(
 ) {
   Surface(
     modifier = modifier.fillMaxWidth().animateContentSize(ExpressiveMotion.spatialSpring()),
-    shape = RoundedCornerShape(24.dp),
+    shape = MaterialTheme.shapes.large,
     color = containerColor,
     border = BorderStroke(1.dp, borderColor),
   ) {
@@ -239,8 +242,7 @@ fun AccentColorPickerSection(
         } else {
           "Disable Dynamic Wallpaper Colors above to use a custom accent seed"
         },
-      style = MaterialTheme.typography.bodySmall,
-      fontFamily = if (enabled) JetBrainsMonoFontFamily else MaterialTheme.typography.bodySmall.fontFamily,
+      style = if (enabled) LocalMonoTextStyles.current.codeSmall else MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
   }
@@ -329,12 +331,12 @@ fun CustomAccentHexDialog(
   AlertDialog(
     onDismissRequest = onDismiss,
     shape = RoundedCornerShape(28.dp),
-    title = { Text("Custom Accent Seed", style = MaterialTheme.typography.headlineSmall) },
+    title = { Text(stringResource(R.string.dialog_accent_seed_title), style = MaterialTheme.typography.headlineSmall) },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(
           modifier = Modifier.fillMaxWidth().height(56.dp),
-          shape = RoundedCornerShape(18.dp),
+          shape = MaterialTheme.shapes.medium,
           color = liveColor,
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
@@ -345,15 +347,14 @@ fun CustomAccentHexDialog(
               else Color.White
             Text(
               text = M3TonalColorEngine.toHexString(liveColor),
-              style = MaterialTheme.typography.titleMedium,
-              fontFamily = JetBrainsMonoFontFamily,
+              style = LocalMonoTextStyles.current.metricMedium.copy(fontWeight = FontWeight.SemiBold),
               color = onPreview,
             )
           }
         }
 
         Column {
-          Text("Hue", style = MaterialTheme.typography.labelLarge)
+          Text(stringResource(R.string.dialog_accent_hue), style = MaterialTheme.typography.labelLarge)
           Spacer(Modifier.height(4.dp))
           Box(
             modifier =
@@ -376,7 +377,7 @@ fun CustomAccentHexDialog(
         }
 
         Column {
-          Text("Vividness", style = MaterialTheme.typography.labelLarge)
+          Text(stringResource(R.string.dialog_accent_vividness), style = MaterialTheme.typography.labelLarge)
           Slider(
             value = sat,
             onValueChange = { newS ->
@@ -400,10 +401,11 @@ fun CustomAccentHexDialog(
               light = hsl[2]
             }
           },
-          label = { Text("Hex Color (#RRGGBB)") },
+          label = { Text(stringResource(R.string.dialog_accent_hex)) },
+          textStyle = LocalMonoTextStyles.current.codeMedium,
           singleLine = true,
           isError = !isValidHexColor(hexText),
-          shape = RoundedCornerShape(16.dp),
+          shape = MaterialTheme.shapes.small,
           modifier = Modifier.fillMaxWidth().testTag("custom_accent_hex_input"),
         )
       }
@@ -412,10 +414,10 @@ fun CustomAccentHexDialog(
       Button(
         onClick = { onApply(M3TonalColorEngine.toHexString(liveColor)) },
         enabled = isValidHexColor(hexText),
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.medium,
         modifier = Modifier.minimumInteractiveComponentSize().testTag("custom_accent_apply_btn"),
       ) {
-        Text("Apply Accent")
+        Text(stringResource(R.string.dialog_accent_apply))
       }
     },
     dismissButton = {
@@ -423,7 +425,7 @@ fun CustomAccentHexDialog(
         onClick = onDismiss,
         modifier = Modifier.minimumInteractiveComponentSize(),
       ) {
-        Text("Cancel")
+        Text(stringResource(R.string.action_cancel))
       }
     },
   )

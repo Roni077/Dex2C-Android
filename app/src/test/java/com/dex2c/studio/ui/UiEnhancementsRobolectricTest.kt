@@ -1,10 +1,15 @@
 package com.dex2c.studio.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import com.dex2c.studio.cloud.GitHubApiClient
 import com.dex2c.studio.cloud.GitHubWorkflowStep
 import com.dex2c.studio.dex.DexClassInfo
@@ -329,5 +334,148 @@ class UiEnhancementsRobolectricTest {
     composeTestRule.onNodeWithText("sample.apk").assertIsDisplayed()
     composeTestRule.onNodeWithText("⚡ Rust Native").assertDoesNotExist()
     composeTestRule.onNodeWithTag("open_dex_apk_button").assertIsDisplayed()
+  }
+
+  @Test
+  fun testSettingsHubSummariesFixStaleLabels() {
+    composeTestRule.setContent {
+      Dex2cTheme {
+        com.dex2c.studio.ui.screens.SettingsScreen(
+          appSettings = com.dex2c.studio.data.AppSettings(),
+          cloudSettings = com.dex2c.studio.cloud.CloudSettings(notificationsEnabled = false),
+          transpilerConfig = TranspilerConfig(),
+          recentHistoryCount = 2,
+          savedFilterProfileCount = 3,
+          hasNotificationPermission = true,
+          onUpdateAppSettings = {},
+          onUpdateCloudSettings = {},
+          onToggleNotifications = {},
+          onRequestNotificationPermission = {},
+          onSyncWorkflowToRepo = {},
+          onStartDeviceLogin = {},
+          onSignOutGitHub = {},
+          onOpenGitHubAppSettings = {},
+          onGoToPipelineConfig = {},
+          onClearRecentHistory = {},
+          onResetAllSettings = {},
+          onCopyText = {},
+          onBack = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("12sp • Default • Scroll • 2500L").assertIsDisplayed()
+    composeTestRule.onNodeWithText("All Classes • Auto-Select Method Limit 32").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Disabled").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_hub_list").performScrollToNode(hasTestTag("settings_hub_row_storage_reset"))
+    composeTestRule.onNodeWithText("2 recent • 3 filter profiles").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_hub_list").performScrollToNode(hasTestTag("settings_hub_row_about"))
+    composeTestRule.onNodeWithText("Rust/Androguard • DEX 035–041", substring = true).assertIsDisplayed()
+  }
+
+  @Test
+  fun testSettingsCodeEditorLineCapDialogSelects10000() {
+    var updatedCap = 2500
+    composeTestRule.setContent {
+      Dex2cTheme {
+        com.dex2c.studio.ui.screens.SettingsCodeEditorSubScreen(
+          appSettings = com.dex2c.studio.data.AppSettings(maxCodePreviewLines = updatedCap),
+          onUpdateAppSettings = { transform ->
+            updatedCap = transform(com.dex2c.studio.data.AppSettings(maxCodePreviewLines = updatedCap)).maxCodePreviewLines
+          },
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("settings_nav_code_line_cap").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("settings_code_line_cap_2500").assertIsSelected()
+    composeTestRule.onNodeWithTag("settings_code_line_cap_10000").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(10000, updatedCap)
+  }
+
+  @Test
+  fun testSettingsNdkSigningDialogsPreselectDefaultsAndRegenerateKeystore() {
+    var regeneratedCount = 0
+    composeTestRule.setContent {
+      Dex2cTheme {
+        com.dex2c.studio.ui.screens.SettingsNdkSigningSubScreen(
+          cloudSettings = com.dex2c.studio.cloud.CloudSettings(),
+          onUpdateCloudSettings = {},
+          onRegenerateDebugKeystore = { regeneratedCount++ },
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("45 MB").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("settings_upload_limit_45").assertIsSelected()
+    composeTestRule.onNodeWithTag("nested_back_btn").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText("6s").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("settings_poll_interval_6").assertIsSelected()
+    composeTestRule.onNodeWithTag("nested_back_btn").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("settings_regenerate_keystore_btn").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("confirm_regenerate_keystore_btn").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, regeneratedCount)
+  }
+
+  @Test
+  fun testSettingsStorageResetClearsFilterProfiles() {
+    var clearedProfiles = 0
+    composeTestRule.setContent {
+      Dex2cTheme {
+        com.dex2c.studio.ui.screens.SettingsStorageResetSubScreen(
+          recentHistoryCount = 1,
+          isGitHubSignedIn = false,
+          onClearRecentHistory = {},
+          onResetAllSettings = {},
+          savedFilterProfileCount = 4,
+          onClearFilterProfiles = { clearedProfiles++ },
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("settings_filter_profiles_count").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("4 profiles").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_clear_filter_profiles_btn").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("confirm_clear_filter_profiles_btn").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, clearedProfiles)
+  }
+
+  @Test
+  fun testSettingsAboutSubScreenHidesEmojisAndCopiesDiagnostics() {
+    var copiedDiagnostics = ""
+    composeTestRule.setContent {
+      Dex2cTheme {
+        com.dex2c.studio.ui.screens.SettingsAboutSubScreen(
+          appSettings = com.dex2c.studio.data.AppSettings(),
+          transpilerConfig = TranspilerConfig(),
+          onCopyText = { copiedDiagnostics = it },
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("Application & Engine").assertIsDisplayed()
+    composeTestRule.onNodeWithText("⚡", substring = true).assertDoesNotExist()
+    composeTestRule.onNodeWithTag("settings_about_list").performScrollToNode(hasText("Java Decompiler"))
+    composeTestRule.onNodeWithText("Java Decompiler").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_about_list").performScrollToNode(hasText("Local APK Signer"))
+    composeTestRule.onNodeWithText("Local APK Signer").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_about_list").performScrollToNode(hasTestTag("settings_copy_diagnostics_btn"))
+    composeTestRule.onNodeWithTag("settings_copy_diagnostics_btn").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(copiedDiagnostics.contains("Dex2C Studio Diagnostics"))
+    assertTrue(copiedDiagnostics.contains("DEX Engine:"))
   }
 }

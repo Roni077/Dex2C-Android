@@ -153,8 +153,41 @@ class TranspilerPreferences(private val context: Context) {
   val configFlow: Flow<TranspilerConfig> =
     context.dataStore.data.map { prefs -> readConfig(prefs) }
 
+  val packageFilterCountFlow: Flow<Int> =
+    context.dataStore.data.map { prefs ->
+      parsePackageFilterMap(prefs[Keys.FILTER_RULES_BY_PACKAGE_JSON]).size
+    }
+
+  val activeFilterPackageFlow: Flow<String?> =
+    context.dataStore.data.map { prefs ->
+      prefs[Keys.ACTIVE_FILTER_PACKAGE]?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
   suspend fun saveConfig(config: TranspilerConfig) {
     context.dataStore.edit { prefs -> writeConfig(prefs, config) }
+  }
+
+  suspend fun clearPackageFilterProfiles(): TranspilerConfig {
+    var updated = TranspilerConfig()
+    context.dataStore.edit { prefs ->
+      prefs.remove(Keys.FILTER_RULES_BY_PACKAGE_JSON)
+      prefs.remove(Keys.ACTIVE_FILTER_PACKAGE)
+      updated = readConfig(prefs).copy(filterRulesText = DEFAULT_FILTER_RULES)
+      writeConfig(prefs, updated)
+    }
+    return updated
+  }
+
+  suspend fun resetToDefaults(clearPackageFilters: Boolean = true): TranspilerConfig {
+    val defaults = TranspilerConfig()
+    context.dataStore.edit { prefs ->
+      if (clearPackageFilters) {
+        prefs.remove(Keys.FILTER_RULES_BY_PACKAGE_JSON)
+        prefs.remove(Keys.ACTIVE_FILTER_PACKAGE)
+      }
+      writeConfig(prefs, defaults)
+    }
+    return defaults
   }
 
   /**

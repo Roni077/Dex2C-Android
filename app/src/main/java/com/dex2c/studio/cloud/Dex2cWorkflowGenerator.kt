@@ -176,6 +176,10 @@ object Dex2cWorkflowGenerator {
       |          echo "ANDROID_NDK_HOME=${'$'}NDK_DIR" >> "${'$'}GITHUB_ENV"
       |
       |      - name: Clone codehasan/dex2c & Patch dcc.cfg + C++ Sanitizer
+      |        env:
+      |          INPUT_ALIGN_16KB: ${'$'}{{ github.event.inputs.align_16kb }}
+      |          INPUT_ALLOW_INIT: ${'$'}{{ github.event.inputs.allow_init }}
+      |          INPUT_FORCE_CUSTOM_LOADER: ${'$'}{{ github.event.inputs.force_custom_loader }}
       |        run: |
       |          git clone --depth 1 https://github.com/codehasan/dex2c.git /tmp/d2c
       |          mkdir -p /tmp/d2c/tools
@@ -197,22 +201,29 @@ object Dex2cWorkflowGenerator {
       |          for k, v in workspace_cfg.items():
       |              if k != "ndk_dir" and k != "ollvm":
       |                  base_cfg[k] = v
+      |          input_allow_init = os.environ.get("INPUT_ALLOW_INIT", "").strip().lower()
+      |          if input_allow_init in ("true", "false"):
+      |              base_cfg["allow_init"] = (input_allow_init == "true")
+      |          input_force_loader = os.environ.get("INPUT_FORCE_CUSTOM_LOADER", "").strip().lower()
+      |          if input_force_loader in ("true", "false"):
+      |              base_cfg["force_custom_loader"] = (input_force_loader == "true")
       |          base_cfg["ndk_dir"] = os.environ["ANDROID_NDK_HOME"]
       |          base_cfg["filter"] = "/tmp/d2c/filter.txt"
       |          with open(upstream_cfg_path, "w", encoding="utf-8") as f:
       |              json.dump(base_cfg, f, indent=2)
       |
-      |          # Patch template Android.mk to permit D8 register reuse casts in Clang++, enable short commands, and ensure 16KB alignment
+      |          # Patch template Android.mk to permit D8 register reuse casts in Clang++, enable short commands, and apply 16KB alignment when enabled
+      |          align_16kb_enabled = os.environ.get("INPUT_ALIGN_16KB", "true").strip().lower() != "false"
       |          android_mk = "/tmp/d2c/project/jni/Android.mk"
       |          if os.path.exists(android_mk):
       |              with open(android_mk, "r", encoding="utf-8") as f:
       |                  mk_src = f.read()
       |              if "-fpermissive" not in mk_src:
-      |                  flags_block = textwrap.dedent('''
+      |                  align_line = "LOCAL_LDFLAGS += -Wl,-z,max-page-size=16384\n                      " if align_16kb_enabled else ""
+      |                  flags_block = textwrap.dedent(f'''
       |                      LOCAL_CPPFLAGS += -fpermissive -Wno-int-conversion -Wno-null-arithmetic -Wno-error
       |                      LOCAL_CFLAGS += -Wno-int-conversion -Wno-null-arithmetic -Wno-error
-      |                      LOCAL_LDFLAGS += -Wl,-z,max-page-size=16384
-      |                      LOCAL_SHORT_COMMANDS := true
+      |                      {align_line}LOCAL_SHORT_COMMANDS := true
       |                  ''')
       |                  if "include ${'$'}(BUILD_SHARED_LIBRARY)" in mk_src:
       |                      mk_src = mk_src.replace("include ${'$'}(BUILD_SHARED_LIBRARY)", flags_block + "include ${'$'}(BUILD_SHARED_LIBRARY)")

@@ -17,6 +17,13 @@ data class ApkSigningMaterial(
   val label: String,
 )
 
+data class DebugKeystoreStatus(
+  val initialized: Boolean,
+  val keyAlgorithm: String,
+  val subjectDn: String,
+  val sizeBytes: Long,
+)
+
 /**
  * Pure Android/JVM persistent debug RSA-2048 keystore generator and custom `.pk8`/`.der` loader.
  * Eliminates any dependency on `ring`, `rcgen`, `$HOME`, or `BouncyCastle` on Android or host JVMs.
@@ -50,6 +57,61 @@ object ApkSigningKeystore {
       pkFile.writeBytes(generated.privateKeyPkcs8Der)
       certFile.writeBytes(generated.certificateX509Der)
       generated.copy(label = "Debug RSA-2048 (Persistent)")
+    }.getOrNull()
+  }
+
+  /**
+   * Inspects whether the persistent debug RSA-2048 keystore exists on disk without creating it.
+   */
+  fun inspectDebugKeystoreStatus(context: Context): DebugKeystoreStatus {
+    return runCatching {
+      val dir = File(context.filesDir, KEYSTORE_DIR)
+      val pkFile = File(dir, DEBUG_PK8_NAME)
+      val certFile = File(dir, DEBUG_CERT_NAME)
+      if (!pkFile.exists() || !certFile.exists()) {
+        return DebugKeystoreStatus(
+          initialized = false,
+          keyAlgorithm = "RSA-2048",
+          subjectDn = "CN=Dex2C Studio Debug, O=Dex2C Studio",
+          sizeBytes = 0L,
+        )
+      }
+      val pk = pkFile.readBytes()
+      val cert = certFile.readBytes()
+      val valid = pk.isNotEmpty() && isValidX509Cert(cert)
+      val subjectDn =
+        if (valid) {
+          val factory = CertificateFactory.getInstance("X.509")
+          val x509 = factory.generateCertificate(ByteArrayInputStream(cert)) as X509Certificate
+          x509.subjectX500Principal.name
+        } else {
+          "CN=Dex2C Studio Debug, O=Dex2C Studio"
+        }
+      DebugKeystoreStatus(
+        initialized = valid,
+        keyAlgorithm = "RSA-2048",
+        subjectDn = subjectDn,
+        sizeBytes = if (valid) pkFile.length() + certFile.length() else 0L,
+      )
+    }.getOrElse {
+      DebugKeystoreStatus(
+        initialized = false,
+        keyAlgorithm = "RSA-2048",
+        subjectDn = "CN=Dex2C Studio Debug, O=Dex2C Studio",
+        sizeBytes = 0L,
+      )
+    }
+  }
+
+  /**
+   * Deletes any existing persistent debug keystore and generates a fresh RSA-2048 keypair and certificate.
+   */
+  fun regenerateDebugKeystore(context: Context): ApkSigningMaterial? {
+    return runCatching {
+      val dir = File(context.filesDir, KEYSTORE_DIR).apply { mkdirs() }
+      File(dir, DEBUG_PK8_NAME).delete()
+      File(dir, DEBUG_CERT_NAME).delete()
+      getOrCreateDebugKeystore(context)
     }.getOrNull()
   }
 

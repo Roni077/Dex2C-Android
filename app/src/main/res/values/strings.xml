@@ -245,10 +245,10 @@
     <string name="settings_card_typography">Typography &amp; Line Gutter</string>
     <string name="settings_font_size">Monospace Font Size</string>
     <string name="settings_show_line_numbers">Show Line Numbers &amp; Hex Offsets</string>
-    <string name="settings_show_line_numbers_desc">Display left gutter line indices in C/C++ and Dalvik instruction viewers</string>
+    <string name="settings_show_line_numbers_desc">Display left gutter line indices and hex offsets in Smali, Java, C/C++, and Dalvik viewers</string>
     <string name="settings_max_preview_lines">Max Code Preview Lines</string>
     <string name="settings_card_smali_theme">Smali Syntax Theme</string>
-    <string name="settings_smali_theme_desc">Select the syntax coloring palette used by the Smali Class Viewer, or enable Bytecode High-Contrast for semantic opcode-family and v/p register coloring.</string>
+    <string name="settings_smali_theme_desc">Select the syntax coloring palette used by the Smali, Java, and C/C++ code viewers, or enable Bytecode High-Contrast for semantic opcode-family and v/p register coloring.</string>
     <string name="settings_live_code_preview">Live Code Preview</string>
     <string name="settings_card_class_filters">Default Class Explorer Filters</string>
     <string name="settings_hide_frameworks">Hide Android &amp; Support Frameworks</string>
@@ -290,7 +290,7 @@
     <string name="settings_clear_history_dialog_title">Clear Recent File History?</string>
     <string name="settings_clear_history_dialog_desc">Removes all %1$d recent APK/DEX shortcuts from Dex2C Studio. Your APK files on device storage remain untouched.</string>
     <string name="settings_reset_all_dialog_title">Reset All Settings?</string>
-    <string name="settings_reset_all_dialog_desc">Restores theme, code viewer, DEX parser, transpiler pipeline, and NDK settings to factory defaults.</string>
+    <string name="settings_reset_all_dialog_desc">Restores theme, code viewer, DEX parser, transpiler pipeline, saved filter profiles, and NDK settings to factory defaults.</string>
     <string name="settings_also_sign_out_github">Also sign out of GitHub</string>
     <string name="settings_sign_out_desc">Clears saved OAuth token &amp; workspace repo link</string>
     <string name="settings_about_workflow_guide">App Workflow &amp; Architecture</string>
@@ -462,4 +462,30 @@
     <string name="settings_community_telegram_title">Official Telegram Channel</string>
     <string name="settings_community_telegram_desc">Join discussions, get updates, and connect with Dex2C developers</string>
     <string name="settings_community_telegram_btn">Join @Dex2C_Android</string>
+
+    <!-- Latest Settings UI & Diagnostics Strings -->
+    <string name="settings_summary_all_classes">All Classes</string>
+    <string name="settings_summary_wrap">Wrap</string>
+    <string name="settings_summary_scroll">Scroll</string>
+    <string name="settings_summary_disabled">Disabled</string>
+    <string name="settings_dynamic_palette_unavailable">Available on Android 12+ (custom accent seed used below)</string>
+    <string name="settings_language_english_desc">English (United States)</string>
+    <string name="settings_code_line_cap">Code Viewer Line Cap</string>
+    <string name="settings_code_line_cap_desc">Maximum rendered lines in Java &amp; C/C++ viewers</string>
+    <string name="settings_select_code_line_cap">Select Code Line Cap</string>
+    <string name="settings_syntax_coloring_desc">Smali, Java, C/C++ &amp; filter.txt syntax coloring</string>
+    <string name="settings_cloud_signing_mode">Cloud Signing Mode</string>
+    <string name="settings_card_local_signing">Local Patched APK Signing (16KB v2/v3)</string>
+    <string name="settings_regenerate_keystore">Regenerate Debug Keystore</string>
+    <string name="settings_confirm_regenerate_keystore_title">Regenerate Debug Keystore?</string>
+    <string name="settings_confirm_regenerate_keystore_desc">Replaces the persistent RSA-2048 debug signing keypair in local storage. Previously exported debug APKs signed with the old key will require uninstalling before installing updates.</string>
+    <string name="settings_keystore_regenerated_toast">Generated a fresh RSA-2048 debug signing keystore.</string>
+    <string name="settings_saved_filter_profiles">Saved Per-APK Filter Profiles</string>
+    <string name="settings_clear_filter_profiles">Clear Saved Filter Profiles</string>
+    <string name="settings_confirm_clear_filters_title">Clear Saved Filter Profiles?</string>
+    <string name="settings_confirm_clear_filters_desc">Removes all %1$d per-APK filter.txt profiles and resets the active filter rules to default (.*).</string>
+    <string name="settings_filter_profiles_cleared_toast">Cleared saved per-APK filter.txt profiles.</string>
+    <string name="settings_auto_cleanup_note">Automatic post-task cleanup trims dex2c_bundle staging, icon caches, and DEX constant pools after builds and exports.</string>
+    <string name="settings_about_app_engine_card">Application &amp; Engine</string>
+    <string name="settings_copy_diagnostics">Copy Diagnostics</string>
 </resources>

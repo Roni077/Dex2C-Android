@@ -60,9 +60,12 @@ fun ClassSelectionHeader(
   onInvertMethodSelection: () -> Unit,
   onOpenMethodsSheet: () -> Unit,
   modifier: Modifier = Modifier,
+  allowInit: Boolean = false,
+  skipSynthetic: Boolean = true,
 ) {
-  val bytecodeMethods = remember(dexClass) {
-    (dexClass.directMethods + dexClass.virtualMethods).filter { it.hasBytecode }
+  val bytecodeMethods = remember(dexClass, allowInit, skipSynthetic) {
+    dexClass.allMethods
+      .filter { it.isSelectableForTranspilation(allowInit, skipSynthetic) }
       .ifEmpty { dexClass.allMethods }
   }
   val methodIds = remember(bytecodeMethods) { bytecodeMethods.map { it.id }.toSet() }

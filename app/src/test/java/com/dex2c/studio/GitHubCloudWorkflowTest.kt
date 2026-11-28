@@ -672,4 +672,15 @@ class GitHubCloudWorkflowTest {
     assertTrue(yaml.contains("tee -a /tmp/work/dex2c_build.log"))
     assertTrue(yaml.contains("ARTIFACT_LOG_NAME="))
   }
+
+  @Test
+  fun generateDex2cYaml_honorsAlign16KbAllowInitAndForceCustomLoaderInputs() {
+    val yaml = Dex2cWorkflowGenerator.generateDex2cYaml(CloudSettings(), TranspilerConfig())
+    assertTrue(yaml.contains("INPUT_ALIGN_16KB:"))
+    assertTrue(yaml.contains("INPUT_ALLOW_INIT:"))
+    assertTrue(yaml.contains("INPUT_FORCE_CUSTOM_LOADER:"))
+    assertTrue(yaml.contains("os.environ.get(\"INPUT_ALIGN_16KB\", \"true\").strip().lower() != \"false\""))
+    assertTrue(yaml.contains("base_cfg[\"allow_init\"] = (input_allow_init == \"true\")"))
+    assertTrue(yaml.contains("base_cfg[\"force_custom_loader\"] = (input_force_loader == \"true\")"))
+  }
 }

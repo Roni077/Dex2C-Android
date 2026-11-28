@@ -73,6 +73,7 @@ import com.dex2c.studio.transpiler.TranspilerConfig
 import com.dex2c.studio.ui.components.ExpressiveMotion
 import com.dex2c.studio.ui.components.TagPill
 import com.dex2c.studio.ui.components.expressivePressScale
+import com.dex2c.studio.ui.rememberWindowAdaptiveInfo
 
 enum class SettingsSection(
   val titleRes: Int,
@@ -164,11 +165,17 @@ fun SettingsScreen(
   onOpenTelegramChannel: () -> Unit = {},
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
+  savedFilterProfileCount: Int = 0,
+  activeFilterPackage: String? = null,
+  onSelectLanguage: ((AppLanguage) -> Unit)? = null,
+  onClearFilterProfiles: () -> Unit = {},
+  onRegenerateDebugKeystore: () -> Unit = {},
 ) {
   var activeSubScreen by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
 
   BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-    val isTwoPane = maxWidth >= 840.dp
+    val adaptiveInfo = rememberWindowAdaptiveInfo(maxWidth, maxHeight)
+    val isTwoPane = adaptiveInfo.isTwoPane
     val detailSection = activeSubScreen ?: SettingsSection.APPEARANCE
 
     BackHandler {
@@ -180,10 +187,10 @@ fun SettingsScreen(
     }
 
     val topBarTitle =
-      if (!isTwoPane && activeSubScreen != null) activeSubScreen!!.title
+      if (!isTwoPane && activeSubScreen != null) stringResource(activeSubScreen!!.titleRes)
       else stringResource(R.string.settings_title)
     val topBarSubtitle =
-      if (!isTwoPane && activeSubScreen != null) activeSubScreen!!.groupName
+      if (!isTwoPane && activeSubScreen != null) stringResource(activeSubScreen!!.groupNameRes)
       else stringResource(R.string.settings_subtitle)
 
     Scaffold(
@@ -238,6 +245,7 @@ fun SettingsScreen(
               cloudSettings = cloudSettings,
               transpilerConfig = transpilerConfig,
               recentHistoryCount = recentHistoryCount,
+              savedFilterProfileCount = savedFilterProfileCount,
               hasNotificationPermission = hasNotificationPermission,
               selectedSection = detailSection,
               showSelectionHighlight = true,
@@ -258,8 +266,11 @@ fun SettingsScreen(
                 cloudSettings = cloudSettings,
                 transpilerConfig = transpilerConfig,
                 recentHistoryCount = recentHistoryCount,
+                savedFilterProfileCount = savedFilterProfileCount,
+                activeFilterPackage = activeFilterPackage,
                 hasNotificationPermission = hasNotificationPermission,
                 onUpdateAppSettings = onUpdateAppSettings,
+                onSelectLanguage = onSelectLanguage,
                 onUpdateCloudSettings = onUpdateCloudSettings,
                 onToggleNotifications = onToggleNotifications,
                 onRequestNotificationPermission = onRequestNotificationPermission,
@@ -269,6 +280,8 @@ fun SettingsScreen(
                 onOpenGitHubAppSettings = onOpenGitHubAppSettings,
                 onGoToPipelineConfig = onGoToPipelineConfig,
                 onClearRecentHistory = onClearRecentHistory,
+                onClearFilterProfiles = onClearFilterProfiles,
+                onRegenerateDebugKeystore = onRegenerateDebugKeystore,
                 onResetAllSettings = onResetAllSettings,
                 onTrimMemory = onTrimMemory,
                 onClearDiskCache = onClearDiskCache,
@@ -295,6 +308,7 @@ fun SettingsScreen(
                   cloudSettings = cloudSettings,
                   transpilerConfig = transpilerConfig,
                   recentHistoryCount = recentHistoryCount,
+                  savedFilterProfileCount = savedFilterProfileCount,
                   hasNotificationPermission = hasNotificationPermission,
                   selectedSection = null,
                   showSelectionHighlight = false,
@@ -308,8 +322,11 @@ fun SettingsScreen(
                   cloudSettings = cloudSettings,
                   transpilerConfig = transpilerConfig,
                   recentHistoryCount = recentHistoryCount,
+                  savedFilterProfileCount = savedFilterProfileCount,
+                  activeFilterPackage = activeFilterPackage,
                   hasNotificationPermission = hasNotificationPermission,
                   onUpdateAppSettings = onUpdateAppSettings,
+                  onSelectLanguage = onSelectLanguage,
                   onUpdateCloudSettings = onUpdateCloudSettings,
                   onToggleNotifications = onToggleNotifications,
                   onRequestNotificationPermission = onRequestNotificationPermission,
@@ -319,6 +336,8 @@ fun SettingsScreen(
                   onOpenGitHubAppSettings = onOpenGitHubAppSettings,
                   onGoToPipelineConfig = onGoToPipelineConfig,
                   onClearRecentHistory = onClearRecentHistory,
+                  onClearFilterProfiles = onClearFilterProfiles,
+                  onRegenerateDebugKeystore = onRegenerateDebugKeystore,
                   onResetAllSettings = onResetAllSettings,
                   onTrimMemory = onTrimMemory,
                   onClearDiskCache = onClearDiskCache,
@@ -340,6 +359,7 @@ private fun SettingsHubList(
   cloudSettings: CloudSettings,
   transpilerConfig: TranspilerConfig,
   recentHistoryCount: Int,
+  savedFilterProfileCount: Int,
   hasNotificationPermission: Boolean,
   selectedSection: SettingsSection?,
   showSelectionHighlight: Boolean,
@@ -349,7 +369,7 @@ private fun SettingsHubList(
   val groupedSections = SettingsSection.entries.groupBy { it.groupNameRes }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize(),
+    modifier = Modifier.fillMaxSize().testTag("settings_hub_list"),
     contentPadding = PaddingValues(16.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
@@ -364,7 +384,7 @@ private fun SettingsHubList(
           )
           Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surfaceContainer,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
           ) {
@@ -377,6 +397,7 @@ private fun SettingsHubList(
                     appSettings = appSettings,
                     cloudSettings = cloudSettings,
                     recentHistoryCount = recentHistoryCount,
+                    savedFilterProfileCount = savedFilterProfileCount,
                     hasNotificationPermission = hasNotificationPermission,
                   )
                 SettingsHubRow(
@@ -502,8 +523,11 @@ private fun SettingsDetailHost(
   cloudSettings: CloudSettings,
   transpilerConfig: TranspilerConfig,
   recentHistoryCount: Int,
+  savedFilterProfileCount: Int,
+  activeFilterPackage: String?,
   hasNotificationPermission: Boolean,
   onUpdateAppSettings: ((AppSettings) -> AppSettings) -> Unit,
+  onSelectLanguage: ((AppLanguage) -> Unit)?,
   onUpdateCloudSettings: ((CloudSettings) -> CloudSettings) -> Unit,
   onToggleNotifications: (Boolean) -> Unit,
   onRequestNotificationPermission: () -> Unit,
@@ -513,6 +537,8 @@ private fun SettingsDetailHost(
   onOpenGitHubAppSettings: () -> Unit,
   onGoToPipelineConfig: () -> Unit,
   onClearRecentHistory: () -> Unit,
+  onClearFilterProfiles: () -> Unit,
+  onRegenerateDebugKeystore: () -> Unit,
   onResetAllSettings: (clearGitHubSession: Boolean) -> Unit,
   onTrimMemory: () -> Unit = {},
   onClearDiskCache: () -> Unit = {},
@@ -524,6 +550,7 @@ private fun SettingsDetailHost(
       SettingsAppearanceSubScreen(
         appSettings = appSettings,
         onUpdateAppSettings = onUpdateAppSettings,
+        onSelectLanguage = onSelectLanguage,
       )
     SettingsSection.CODE_EDITOR ->
       SettingsCodeEditorSubScreen(
@@ -536,6 +563,8 @@ private fun SettingsDetailHost(
         transpilerConfig = transpilerConfig,
         onUpdateAppSettings = onUpdateAppSettings,
         onGoToPipelineConfig = onGoToPipelineConfig,
+        savedFilterProfileCount = savedFilterProfileCount,
+        activeFilterPackage = activeFilterPackage,
       )
     SettingsSection.GITHUB_CLOUD ->
       SettingsGitHubCloudSubScreen(
@@ -552,6 +581,7 @@ private fun SettingsDetailHost(
       SettingsNdkSigningSubScreen(
         cloudSettings = cloudSettings,
         onUpdateCloudSettings = onUpdateCloudSettings,
+        onRegenerateDebugKeystore = onRegenerateDebugKeystore,
       )
     SettingsSection.NOTIFICATIONS ->
       SettingsNotificationsSubScreen(
@@ -569,6 +599,8 @@ private fun SettingsDetailHost(
         onResetAllSettings = onResetAllSettings,
         onTrimMemory = onTrimMemory,
         onClearDiskCache = onClearDiskCache,
+        savedFilterProfileCount = savedFilterProfileCount,
+        onClearFilterProfiles = onClearFilterProfiles,
       )
     SettingsSection.ABOUT ->
       SettingsAboutSubScreen(
@@ -586,6 +618,7 @@ private fun sectionSummary(
   appSettings: AppSettings,
   cloudSettings: CloudSettings,
   recentHistoryCount: Int,
+  savedFilterProfileCount: Int,
   hasNotificationPermission: Boolean,
 ): String =
   when (section) {
@@ -605,23 +638,35 @@ private fun sectionSummary(
         }
       "${stringResource(appSettings.themeMode.labelRes)} • $paletteLabel • $langLabel • ${stringResource(appSettings.appIconStyle.labelRes)}"
     }
-    SettingsSection.CODE_EDITOR ->
-      "${appSettings.codeFontSizeSp}sp • ${stringResource(appSettings.smaliSyntaxTheme.shortLabelRes)} • ${if (appSettings.showLineNumbers) stringResource(R.string.settings_show_line_numbers) else "..."} • ${appSettings.maxCodePreviewLines} lines"
-    SettingsSection.DEX_PARSER ->
-      "${if (appSettings.defaultHideFramework) stringResource(R.string.chip_hide_framework) else stringResource(R.string.picker_tab_recent)} • ${stringResource(R.string.settings_auto_select_limit)} ${appSettings.autoSelectMethodLimit}"
+    SettingsSection.CODE_EDITOR -> {
+      val wrapLabel =
+        if (appSettings.codeWordWrap) stringResource(R.string.settings_summary_wrap)
+        else stringResource(R.string.settings_summary_scroll)
+      "${appSettings.codeFontSizeSp}sp • ${stringResource(appSettings.smaliSyntaxTheme.shortLabelRes)} • $wrapLabel • ${appSettings.maxCodePreviewLines}L"
+    }
+    SettingsSection.DEX_PARSER -> {
+      val scopeLabel =
+        if (appSettings.defaultHideFramework) stringResource(R.string.chip_hide_framework)
+        else stringResource(R.string.settings_summary_all_classes)
+      "$scopeLabel • ${stringResource(R.string.settings_auto_select_limit)} ${appSettings.autoSelectMethodLimit}"
+    }
     SettingsSection.GITHUB_CLOUD ->
       if (cloudSettings.isAuthenticated) "@${cloudSettings.githubUsername} • ${cloudSettings.repoName}"
       else stringResource(R.string.settings_card_github_oauth)
     SettingsSection.NDK_SIGNING ->
       "NDK ${cloudSettings.ndkVersion} • JDK ${cloudSettings.jdkVersion} • ${stringResource(cloudSettings.signingMode.labelRes)}"
     SettingsSection.NOTIFICATIONS ->
-      if (!cloudSettings.notificationsEnabled) stringResource(R.string.settings_card_push_alerts)
+      if (!cloudSettings.notificationsEnabled) stringResource(R.string.settings_summary_disabled)
       else if (hasNotificationPermission) "Enabled • ${cloudSettings.pollIntervalSeconds}s"
       else stringResource(R.string.settings_allow_permission)
     SettingsSection.STORAGE_RESET ->
-      "$recentHistoryCount • ${stringResource(R.string.settings_card_workspace_history)}"
+      if (savedFilterProfileCount > 0) {
+        "$recentHistoryCount recent • $savedFilterProfileCount filter profiles"
+      } else {
+        "$recentHistoryCount • ${stringResource(R.string.settings_card_workspace_history)}"
+      }
     SettingsSection.ABOUT ->
-      "v${BuildConfig.VERSION_NAME} • DEX 035–041 • codehasan/dex2c Cloud"
+      "v${BuildConfig.VERSION_NAME} • Rust/Androguard • DEX 035–041"
   }
 
 private fun sectionBadge(

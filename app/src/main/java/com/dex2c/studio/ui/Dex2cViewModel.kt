@@ -341,6 +341,12 @@ class Dex2cViewModel @JvmOverloads constructor(
   val lastBytecodeSummary: StateFlow<BytecodeOverviewSummary?> =
     recentStore.lastBytecodeSummaryFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+  val savedFilterProfileCount: StateFlow<Int> =
+    prefs.packageFilterCountFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+  val activeFilterPackage: StateFlow<String?> =
+    prefs.activeFilterPackageFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
   private val _stagingState = MutableStateFlow<ApkStagingState?>(null)
   val stagingState: StateFlow<ApkStagingState?> = _stagingState.asStateFlow()
 
@@ -1064,6 +1070,23 @@ class Dex2cViewModel @JvmOverloads constructor(
     }
   }
 
+  fun resetAllClassFilters() {
+    _filterState.value =
+      ClassFilterState(
+        searchQuery = "",
+        hideFramework = false,
+        onlyWithBytecode = false,
+        onlySelected = false,
+        onlyMatchingFilterRules = false,
+        dexSourceFilter = null,
+        sortOrder = _filterState.value.sortOrder,
+        classTypeFilter = ClassTypeFilter.ALL,
+        hideInnerClasses = false,
+        methodScopeFilter = MethodScopeFilter.ALL,
+        nonEmptyPackagesOnly = false,
+      )
+  }
+
   fun togglePresetRuleLine(ruleLine: String) {
     updateConfig { current ->
       current.copy(filterRulesText = FilterRuleEngine.toggleRuleLine(current.filterRulesText, ruleLine))
@@ -1129,109 +1152,91 @@ class Dex2cViewModel @JvmOverloads constructor(
     markBundleDirty()
   }
 
-  fun toggleClassSelection(dexClass: DexClassInfo) {
+  private fun selectableClassMethods(dexClass: DexClassInfo): List<DexEncodedMethod> {
     val cfg = _config.value
-    val allowInit = cfg.allowInit
-    val skipSynth = cfg.skipSynthetic
     val scope = _filterState.value.methodScopeFilter
-    val scopedMethods = dexClass.allMethods.filter { matchesMethodScope(it, scope) }
-    val bytecodeIds =
-      scopedMethods
-        .filter {
-          it.hasBytecode &&
-            (allowInit || !it.isInitConstructor) &&
-            (!skipSynth || !it.isCoroutineOrSyntheticArtifact)
-        }
-        .map { it.id }
-    val targetIds = bytecodeIds.ifEmpty { scopedMethods.map { it.id } }
+    val scoped = dexClass.allMethods.filter { matchesMethodScope(it, scope) }
+    val eligible = scoped.filter { it.isSelectableForTranspilation(cfg.allowInit, cfg.skipSynthetic) }
+    return eligible.ifEmpty { scoped }
+  }
+
+  fun toggleClassSelection(dexClass: DexClassInfo) {
+    val scope = _filterState.value.methodScopeFilter
+    val scopedIds = dexClass.allMethods.filter { matchesMethodScope(it, scope) }.map { it.id }.toSet()
+    val targetIds = selectableClassMethods(dexClass).map { it.id }.toSet()
+    if (targetIds.isEmpty()) return
     _selectedMethodIds.update { current ->
-      val allSelected = targetIds.isNotEmpty() && targetIds.all { it in current }
-      if (allSelected) current - targetIds.toSet() else current + targetIds
+      val allSelected = targetIds.all { it in current }
+      if (allSelected) current - scopedIds else current + targetIds
     }
     markBundleDirty()
   }
 
   fun selectAllMethodsInClass(dexClass: DexClassInfo) {
-    val bytecodeMethods = (dexClass.directMethods + dexClass.virtualMethods).filter { it.hasBytecode }
-    val targetIds = bytecodeMethods.map { it.id }.ifEmpty { dexClass.allMethods.map { it.id } }.toSet()
+    val targetIds = selectableClassMethods(dexClass).map { it.id }.toSet()
+    if (targetIds.isEmpty()) return
     _selectedMethodIds.update { it + targetIds }
     markBundleDirty()
   }
 
   fun deselectAllMethodsInClass(dexClass: DexClassInfo) {
-    val targetIds = dexClass.allMethods.map { it.id }.toSet()
-    _selectedMethodIds.update { it - targetIds }
+    val scope = _filterState.value.methodScopeFilter
+    val scopedIds = dexClass.allMethods.filter { matchesMethodScope(it, scope) }.map { it.id }.toSet()
+    _selectedMethodIds.update { it - scopedIds }
     markBundleDirty()
   }
 
   fun invertClassMethodSelection(dexClass: DexClassInfo) {
-    val bytecodeMethods = (dexClass.directMethods + dexClass.virtualMethods).filter { it.hasBytecode }
-    val targetIds = bytecodeMethods.map { it.id }.ifEmpty { dexClass.allMethods.map { it.id } }.toSet()
+    val targetIds = selectableClassMethods(dexClass).map { it.id }.toSet()
+    if (targetIds.isEmpty()) return
     _selectedMethodIds.update { current ->
-      val toAdd = targetIds.filter { it !in current }
-      val toRemove = targetIds.filter { it in current }
-      (current - toRemove.toSet()) + toAdd.toSet()
+      val toAdd = targetIds.filter { it !in current }.toSet()
+      val toRemove = targetIds.filter { it in current }.toSet()
+      (current - toRemove) + toAdd
     }
     markBundleDirty()
   }
 
   fun togglePackageSelection(packageClasses: List<DexClassInfo>) {
     val cfg = _config.value
-    val allowInit = cfg.allowInit
-    val skipSynth = cfg.skipSynthetic
     val scope = _filterState.value.methodScopeFilter
     val bytecodeIds = LinkedHashSet<String>()
-    val fallbackIds = LinkedHashSet<String>()
+    val scopedIds = LinkedHashSet<String>()
     for (cls in packageClasses) {
       for (m in cls.directMethods) {
         if (matchesMethodScope(m, scope)) {
-          fallbackIds.add(m.id)
-          if (
-            m.hasBytecode &&
-              (allowInit || !m.isInitConstructor) &&
-              (!skipSynth || !m.isCoroutineOrSyntheticArtifact)
-          ) {
+          scopedIds.add(m.id)
+          if (m.isSelectableForTranspilation(cfg.allowInit, cfg.skipSynthetic)) {
             bytecodeIds.add(m.id)
           }
         }
       }
       for (m in cls.virtualMethods) {
         if (matchesMethodScope(m, scope)) {
-          fallbackIds.add(m.id)
-          if (
-            m.hasBytecode &&
-              (allowInit || !m.isInitConstructor) &&
-              (!skipSynth || !m.isCoroutineOrSyntheticArtifact)
-          ) {
+          scopedIds.add(m.id)
+          if (m.isSelectableForTranspilation(cfg.allowInit, cfg.skipSynthetic)) {
             bytecodeIds.add(m.id)
           }
         }
       }
     }
-    val targetIds: Set<String> = bytecodeIds.ifEmpty { fallbackIds }
+    val targetIds: Set<String> = bytecodeIds.ifEmpty { scopedIds }
     if (targetIds.isEmpty()) return
     _selectedMethodIds.update { current ->
       val allSelected = targetIds.all { it in current }
-      if (allSelected) current - targetIds else current + targetIds
+      if (allSelected) current - scopedIds else current + targetIds
     }
     markBundleDirty()
   }
 
   fun selectAllClasses(classes: List<DexClassInfo>) {
     val cfg = _config.value
-    val allowInit = cfg.allowInit
-    val skipSynth = cfg.skipSynthetic
     val scope = _filterState.value.methodScopeFilter
     val targetIds = LinkedHashSet<String>()
     for (cls in classes) {
       val scoped = cls.allMethods.filter { matchesMethodScope(it, scope) }
-      val bytecodeIds =
-        scoped.filter {
-          it.hasBytecode &&
-            (allowInit || !it.isInitConstructor) &&
-            (!skipSynth || !it.isCoroutineOrSyntheticArtifact)
-        }.map { it.id }
-      targetIds.addAll(bytecodeIds.ifEmpty { scoped.map { it.id } })
+      val eligible = scoped.filter { it.isSelectableForTranspilation(cfg.allowInit, cfg.skipSynthetic) }
+      targetIds.addAll((eligible.ifEmpty { scoped }).map { it.id })
     }
     if (targetIds.isEmpty()) return
     _selectedMethodIds.update { it + targetIds }
@@ -1250,19 +1255,12 @@ class Dex2cViewModel @JvmOverloads constructor(
 
   fun invertClassSelection(classes: List<DexClassInfo>) {
     val cfg = _config.value
-    val allowInit = cfg.allowInit
-    val skipSynth = cfg.skipSynthetic
     val scope = _filterState.value.methodScopeFilter
     val targetIds = LinkedHashSet<String>()
     for (cls in classes) {
       val scoped = cls.allMethods.filter { matchesMethodScope(it, scope) }
-      val bytecodeIds =
-        scoped.filter {
-          it.hasBytecode &&
-            (allowInit || !it.isInitConstructor) &&
-            (!skipSynth || !it.isCoroutineOrSyntheticArtifact)
-        }.map { it.id }
-      targetIds.addAll(bytecodeIds.ifEmpty { scoped.map { it.id } })
+      val eligible = scoped.filter { it.isSelectableForTranspilation(cfg.allowInit, cfg.skipSynthetic) }
+      targetIds.addAll((eligible.ifEmpty { scoped }).map { it.id })
     }
     if (targetIds.isEmpty()) return
     _selectedMethodIds.update { current ->
@@ -2148,14 +2146,20 @@ class Dex2cViewModel @JvmOverloads constructor(
   // --- Detailed Settings & GitHub Cloud Dex2C Workflow ---
 
   fun updateAppSettings(transform: (AppSettings) -> AppSettings) {
-    val updated = transform(_appSettings.value)
+    val previous = _appSettings.value
+    val updated = transform(previous)
     _appSettings.value = updated
     hasInitializedFilterDefaults = true
-    _filterState.update {
-      it.copy(
-        hideFramework = updated.defaultHideFramework,
-        onlyWithBytecode = updated.defaultOnlyBytecode,
-      )
+    if (
+      previous.defaultHideFramework != updated.defaultHideFramework ||
+      previous.defaultOnlyBytecode != updated.defaultOnlyBytecode
+    ) {
+      _filterState.update {
+        it.copy(
+          hideFramework = updated.defaultHideFramework,
+          onlyWithBytecode = updated.defaultOnlyBytecode,
+        )
+      }
     }
     _appSettingsHydrated.value = true
     pendingAppSettingsWrites++
@@ -2216,37 +2220,101 @@ class Dex2cViewModel @JvmOverloads constructor(
       else "Grant Notification permission first to preview alerts."
   }
 
-  fun resetAllSettingsToDefaults(clearGitHubSession: Boolean = false) {
+  fun clearSavedFilterProfiles() {
+    pendingConfigWrites++
     viewModelScope.launch {
-      appPrefs.resetToDefaults()
-      val defaultConfig = TranspilerConfig()
-      _config.value = defaultConfig
-      prefs.saveConfig(defaultConfig)
-      val currentCloud = _cloudSettings.value
-      val resetCloud =
-        if (clearGitHubSession) {
-          CloudBuildMonitorScheduler.cancelMonitor(getApplication())
-          _deviceAuthState.value = DeviceAuthState.Idle
-          _repoSetupState.value = RepoSetupState.NotConfigured
-          _cloudRunState.value = CloudBuildRunState.Idle
-          _recentCloudRuns.value = emptyList()
-          CloudSettings()
-        } else {
-          CloudSettings(
-            githubClientId = currentCloud.githubClientId,
-            accessToken = currentCloud.accessToken,
-            githubUsername = currentCloud.githubUsername,
-            repoOwner = currentCloud.repoOwner,
-            repoName = currentCloud.repoName,
-            defaultBranch = currentCloud.defaultBranch,
-            privateRepo = currentCloud.privateRepo,
-            workflowInitialized = currentCloud.workflowInitialized,
-          )
+      try {
+        val cleared = prefs.clearPackageFilterProfiles()
+        pendingConfigWrites = (pendingConfigWrites - 1).coerceAtLeast(0)
+        if (pendingConfigWrites == 0) {
+          _config.value = cleared
+          refreshInspectionIfActive()
+          markBundleDirty()
         }
-      _cloudSettings.value = resetCloud
-      cloudPrefs.saveSettings(resetCloud)
-      recentStore.clearLastBytecodeSummary()
-      _statusBanner.value = "All settings restored to factory defaults."
+        _statusBanner.value = "Cleared saved per-APK filter.txt profiles."
+      } catch (t: Throwable) {
+        pendingConfigWrites = (pendingConfigWrites - 1).coerceAtLeast(0)
+        if (t is CancellationException) throw t
+        _statusBanner.value = "Failed to clear filter profiles: ${t.message}"
+      }
+    }
+  }
+
+  fun regenerateLocalDebugKeystore(context: Context = getApplication()) {
+    viewModelScope.launch {
+      val regenerated =
+        withContext(Dispatchers.IO) {
+          ApkSigningKeystore.regenerateDebugKeystore(context)
+        }
+      _statusBanner.value =
+        if (regenerated != null) "Generated a fresh RSA-2048 debug signing keystore."
+        else "Unable to regenerate local debug keystore."
+    }
+  }
+
+  fun resetAllSettingsToDefaults(clearGitHubSession: Boolean = false) {
+    val restoredApp = AppSettings(hasCompletedOnboarding = true)
+    _appSettings.value = restoredApp
+    hasInitializedFilterDefaults = true
+    _appSettingsHydrated.value = true
+    _filterState.value =
+      ClassFilterState(
+        hideFramework = restoredApp.defaultHideFramework,
+        onlyWithBytecode = restoredApp.defaultOnlyBytecode,
+      )
+    _config.value = TranspilerConfig()
+    _isAutoPollEnabled.value = true
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+      val localeManager = getApplication<Application>().getSystemService(android.app.LocaleManager::class.java)
+      localeManager?.applicationLocales = android.os.LocaleList.getEmptyLocaleList()
+    }
+    runCatching {
+      com.dex2c.studio.data.AppIconManager.setAppIcon(
+        getApplication(),
+        com.dex2c.studio.data.AppIconStyle.DEFAULT,
+      )
+    }
+    refreshInspectionIfActive()
+    markBundleDirty()
+    pendingAppSettingsWrites++
+    pendingConfigWrites++
+    viewModelScope.launch {
+      try {
+        appPrefs.resetToDefaults()
+        val defaultConfig = prefs.resetToDefaults(clearPackageFilters = true)
+        _appSettings.value = restoredApp
+        _config.value = defaultConfig
+        refreshInspectionIfActive()
+        markBundleDirty()
+        val currentCloud = _cloudSettings.value
+        val resetCloud =
+          if (clearGitHubSession) {
+            CloudBuildMonitorScheduler.cancelMonitor(getApplication())
+            _deviceAuthState.value = DeviceAuthState.Idle
+            _repoSetupState.value = RepoSetupState.NotConfigured
+            _cloudRunState.value = CloudBuildRunState.Idle
+            _recentCloudRuns.value = emptyList()
+            CloudSettings()
+          } else {
+            CloudSettings(
+              githubClientId = currentCloud.githubClientId,
+              accessToken = currentCloud.accessToken,
+              githubUsername = currentCloud.githubUsername,
+              repoOwner = currentCloud.repoOwner,
+              repoName = currentCloud.repoName,
+              defaultBranch = currentCloud.defaultBranch,
+              privateRepo = currentCloud.privateRepo,
+              workflowInitialized = currentCloud.workflowInitialized,
+            )
+          }
+        _cloudSettings.value = resetCloud
+        cloudPrefs.saveSettings(resetCloud)
+        recentStore.clearLastBytecodeSummary()
+        _statusBanner.value = "All settings restored to factory defaults."
+      } finally {
+        pendingAppSettingsWrites = (pendingAppSettingsWrites - 1).coerceAtLeast(0)
+        pendingConfigWrites = (pendingConfigWrites - 1).coerceAtLeast(0)
+      }
     }
   }
 
@@ -2868,6 +2936,14 @@ class Dex2cViewModel @JvmOverloads constructor(
           postLiveUploadNotification("Triggering dex2c.yml workflow…", 0.98f)
           NetworkResilience.retryTransient(maxAttempts = 3) {
             withContext(Dispatchers.IO) {
+              val isManualLoader =
+                transCfg.loaderMode == com.dex2c.studio.transpiler.LoaderMode.MANUAL_LOAD_LIBRARY
+              val resolvedCustomLoader =
+                if (isManualLoader) "" else transCfg.customLoaderClass.ifBlank { "amimo.dcc.DccApplication" }
+              val resolvedForceCustomLoader =
+                !isManualLoader &&
+                  (transCfg.forceCustomLoader ||
+                    transCfg.loaderMode == com.dex2c.studio.transpiler.LoaderMode.CUSTOM_LOADER)
               gitHubClient.dispatchWorkflow(
                 token = settings.accessToken,
                 owner = owner,
@@ -2878,12 +2954,16 @@ class Dex2cViewModel @JvmOverloads constructor(
                     "apk_path" to targetRepoPath,
                     "app_name" to appBaseName,
                     "apk_url" to urlFallback,
+                    "ndk_version" to settings.ndkVersion,
                     "allow_init" to transCfg.allowInit.toString(),
                     "skip_synthetic" to transCfg.skipSynthetic.toString(),
-                    "custom_loader" to transCfg.customLoaderClass.ifBlank { "amimo.dcc.DccApplication" },
-                    "force_custom_loader" to transCfg.forceCustomLoader.toString(),
+                    "custom_loader" to resolvedCustomLoader,
+                    "force_custom_loader" to resolvedForceCustomLoader.toString(),
                     "obfuscate" to (transCfg.stringEncryption || transCfg.controlFlowFlattening).toString(),
                     "dynamic_register" to (transCfg.jniStyle == com.dex2c.studio.transpiler.JniBindingStyle.REGISTER_NATIVES).toString(),
+                    "enable_ollvm" to transCfg.ollvm.enabled.toString(),
+                    "ollvm_flags" to if (transCfg.ollvm.enabled) transCfg.ollvm.buildClangFlags() else "",
+                    "align_16kb" to transCfg.ollvm.align16KbPages.toString(),
                     "signing_mode" to settings.signingMode.name,
                   ),
               )

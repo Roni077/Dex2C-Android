@@ -139,6 +139,84 @@ data class OllvmConfig(
         preset = newPreset,
       )
     }
+
+  companion object {
+    fun fromClangFlags(
+      rawFlags: String,
+      enabled: Boolean,
+      align16KbPages: Boolean,
+      base: OllvmConfig = OllvmConfig(),
+    ): OllvmConfig {
+      val trimmed = rawFlags.trim()
+      if (trimmed.isEmpty()) {
+        return base.copy(
+          enabled = enabled,
+          align16KbPages = align16KbPages,
+          customFlags = if (enabled) "" else base.customFlags,
+        )
+      }
+      val tokens = trimmed.split(Regex("\\s+")).filter { it.isNotEmpty() }
+      var fla = false
+      var sub = false
+      var subLoop = base.subLoop
+      var bcf = false
+      var bcfLoop = base.bcfLoop
+      var bcfProb = base.bcfProb
+      var split = false
+      var splitNum = base.splitNum
+      var sobf = false
+      val extraTokens = mutableListOf<String>()
+      var i = 0
+      while (i < tokens.size) {
+        val token = tokens[i]
+        when {
+          token == "-fvisibility=hidden" -> i++
+          token == "-mllvm" && i + 1 < tokens.size -> {
+            val arg = tokens[i + 1]
+            when {
+              arg == "-fla" -> fla = true
+              arg == "-sub" -> sub = true
+              arg.startsWith("-sub_loop=") ->
+                subLoop = arg.substringAfter('=').toIntOrNull()?.coerceIn(1, 20) ?: subLoop
+              arg == "-bcf" -> bcf = true
+              arg.startsWith("-bcf_loop=") ->
+                bcfLoop = arg.substringAfter('=').toIntOrNull()?.coerceIn(1, 20) ?: bcfLoop
+              arg.startsWith("-bcf_prob=") ->
+                bcfProb = arg.substringAfter('=').toIntOrNull()?.coerceIn(1, 100) ?: bcfProb
+              arg == "-split" -> split = true
+              arg.startsWith("-split_num=") ->
+                splitNum = arg.substringAfter('=').toIntOrNull()?.coerceIn(1, 20) ?: splitNum
+              arg == "-sobf" -> sobf = true
+              else -> {
+                extraTokens += token
+                extraTokens += arg
+              }
+            }
+            i += 2
+          }
+          else -> {
+            extraTokens += token
+            i++
+          }
+        }
+      }
+      return base.copy(
+        enabled = enabled,
+        preset = if (enabled) OllvmPreset.CUSTOM else base.preset,
+        controlFlowFlattening = fla,
+        instructionSubstitution = sub,
+        subLoop = subLoop,
+        bogusControlFlow = bcf,
+        bcfLoop = bcfLoop,
+        bcfProb = bcfProb,
+        basicBlockSplit = split,
+        splitNum = splitNum,
+        stringObfuscation = sobf,
+        align16KbPages = align16KbPages,
+        customFlags = extraTokens.joinToString(" "),
+      )
+    }
+  }
 }
 
 data class DccSignatureConfig(

@@ -183,9 +183,53 @@ class Dex2cTranspilerTest {
     assertTrue(decoded.ollvm.enabled)
     assertTrue(decoded.ollvm.controlFlowFlattening)
     assertTrue(decoded.ollvm.instructionSubstitution)
+    assertEquals(4, decoded.ollvm.subLoop)
     assertTrue(decoded.ollvm.bogusControlFlow)
+    assertEquals(3, decoded.ollvm.bcfLoop)
+    assertEquals(80, decoded.ollvm.bcfProb)
     assertTrue(decoded.ollvm.basicBlockSplit)
+    assertEquals(4, decoded.ollvm.splitNum)
     assertTrue(decoded.ollvm.stringObfuscation)
+    assertTrue(decoded.ollvm.align16KbPages)
+    assertEquals("-mllvm -customOpt", decoded.ollvm.customFlags)
+
+    // Verify align_16kb=false and explicit string_encryption=false / obfuscate=false are not masked by base defaults
+    val disabledJson =
+      """
+      {
+        "obfuscate": false,
+        "string_encryption": false,
+        "control_flow_flattening": false,
+        "ollvm": {
+          "enable": false,
+          "align_16kb": false,
+          "flags": ""
+        }
+      }
+      """.trimIndent()
+    val decodedDisabled =
+      DccConfigCodec.decodeDccCfg(
+        disabledJson,
+        TranspilerConfig(stringEncryption = true, controlFlowFlattening = true),
+      )
+    assertFalse(decodedDisabled.stringEncryption)
+    assertFalse(decodedDisabled.controlFlowFlattening)
+    assertFalse(decodedDisabled.ollvm.enabled)
+    assertFalse(decodedDisabled.ollvm.align16KbPages)
+  }
+
+  @Test
+  fun transpileBundle_manualLoaderMode_omitsLoaderSmaliStub() {
+    val dexBytes = buildMinimalTestDex()
+    val parsed = DexParser.parseDex(dexBytes, "unit_test.dex", "classes.dex")
+    val method = parsed.classes.first().directMethods.first()
+
+    val manualCfg = TranspilerConfig(loaderMode = LoaderMode.MANUAL_LOAD_LIBRARY)
+    val bundle = Dex2cTranspiler.transpileBundle(parsed, listOf(method), manualCfg)
+    assertEquals(null, bundle.loaderSmaliFile)
+    assertEquals(8, bundle.allFiles.size)
+    assertTrue(bundle.loaderStubFile.content.contains("Manual mode: Add System.loadLibrary"))
+    assertTrue(bundle.loaderStubFile.content.contains("No companion DccApplication Smali stub"))
   }
 
   @Test

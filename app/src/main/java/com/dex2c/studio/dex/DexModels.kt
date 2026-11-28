@@ -249,6 +249,14 @@ data class DexEncodedMethod(
       methodRef.definingClass.contains("ComposableSingletons\$") ||
       methodRef.definingClass.startsWith("L_COROUTINE/")
   val hasBytecode: Boolean = codeMeta != null && codeMeta.insnsCount > 0
+
+  fun isSelectableForTranspilation(
+    allowInit: Boolean,
+    skipSynthetic: Boolean,
+  ): Boolean =
+    hasBytecode &&
+      (allowInit || !isInitConstructor) &&
+      (!skipSynthetic || !isCoroutineOrSyntheticArtifact)
 }
 
 data class DexClassInfo(

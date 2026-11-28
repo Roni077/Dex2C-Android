@@ -102,8 +102,9 @@ impl CompiledFilter {
             return false;
         }
 
-        // ACC_SYNTHETIC = 0x1000
-        if self.skip_synthetic && (access_flags & 0x1000 != 0 || method_name == "<clinit>") {
+        // Mirror Kotlin DexEncodedMethod.isCoroutineOrSyntheticArtifact:
+        // ACC_SYNTHETIC = 0x1000, ACC_BRIDGE = 0x0040
+        if self.skip_synthetic && is_coroutine_or_synthetic_artifact(class_desc, method_name, access_flags) {
             return false;
         }
 
@@ -182,6 +183,21 @@ impl CompiledFilter {
 }
 
 #[inline]
+pub fn is_coroutine_or_synthetic_artifact(
+    class_desc: &str,
+    method_name: &str,
+    access_flags: u32,
+) -> bool {
+    (access_flags & 0x1000) != 0
+        || (access_flags & 0x0040) != 0
+        || method_name == "<clinit>"
+        || method_name == "invokeSuspend"
+        || class_desc.contains("$$ExternalSyntheticLambda")
+        || class_desc.contains("ComposableSingletons$")
+        || class_desc.starts_with("L_COROUTINE/")
+}
+
+#[inline]
 pub fn to_java_name(desc: &str) -> String {
     let s = desc.strip_prefix('L').unwrap_or(desc);
     let s = s.strip_suffix(';').unwrap_or(s);
@@ -252,5 +268,30 @@ mod tests {
         let compiled = CompiledFilter::new(&rules, false, true);
         assert!(compiled.invalid_rules.is_empty());
         assert!(compiled.matches("Lcom/example/Any;", "run", false, 0x1));
+    }
+
+    #[test]
+    fn test_skip_synthetic_parity_with_kotlin_filter_engine() {
+        let rules = [".*"];
+        let skip = CompiledFilter::new(&rules, false, true);
+        let keep = CompiledFilter::new(&rules, false, false);
+
+        assert!(!skip.matches("Lcom/example/Foo;", "<clinit>", false, 0x0008));
+        assert!(keep.matches("Lcom/example/Foo;", "<clinit>", false, 0x0008));
+
+        assert!(!skip.matches("Lcom/example/Foo;", "bridgeMethod", false, 0x0040));
+        assert!(keep.matches("Lcom/example/Foo;", "bridgeMethod", false, 0x0040));
+
+        assert!(!skip.matches("Lcom/example/Foo$1;", "invokeSuspend", false, 0x0001));
+        assert!(keep.matches("Lcom/example/Foo$1;", "invokeSuspend", false, 0x0001));
+
+        assert!(!skip.matches("Lcom/example/Foo$$ExternalSyntheticLambda0;", "run", false, 0x0001));
+        assert!(keep.matches("Lcom/example/Foo$$ExternalSyntheticLambda0;", "run", false, 0x0001));
+
+        assert!(!skip.matches("Lcom/example/ComposableSingletons$MainKt;", "invoke", false, 0x0001));
+        assert!(keep.matches("Lcom/example/ComposableSingletons$MainKt;", "invoke", false, 0x0001));
+
+        assert!(!skip.matches("L_COROUTINE/ArtificialStackFrames;", "read", false, 0x0001));
+        assert!(keep.matches("L_COROUTINE/ArtificialStackFrames;", "read", false, 0x0001));
     }
 }

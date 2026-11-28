@@ -133,9 +133,12 @@ fun DalvikInstructionViewer(
         .background(palette.codeBackground)
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
   ) {
+    val listModifier =
+      if (editorSettings.wordWrap) Modifier.fillMaxSize().padding(12.dp)
+      else Modifier.fillMaxSize().horizontalScroll(hScroll).padding(12.dp)
     SelectionContainer {
       LazyColumn(
-        modifier = Modifier.fillMaxSize().horizontalScroll(hScroll).padding(12.dp)
+        modifier = listModifier
       ) {
         itemsIndexed(
           items = instructions,

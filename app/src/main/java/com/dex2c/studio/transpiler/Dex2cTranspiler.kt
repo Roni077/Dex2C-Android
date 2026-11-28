@@ -424,7 +424,9 @@ object Dex2cTranspiler {
     val dccCfg = DccConfigCodec.encodeDccCfg(config)
     val filterTxt = config.filterRulesText.trimEnd() + "\n"
     val loaderStubFile = streamLoaderStubFile(bundleDir, config, moduleName, filteredEntries)
-    val loaderSmaliFile = streamLoaderSmaliStubFile(bundleDir, config, moduleName)
+    val loaderSmaliFile =
+      if (config.loaderMode == LoaderMode.MANUAL_LOAD_LIBRARY) null
+      else streamLoaderSmaliStubFile(bundleDir, config, moduleName)
 
     return GeneratedBundle(
       sourceFile = generatedSourceFiles.first(),
@@ -1504,16 +1506,22 @@ object Dex2cTranspiler {
       )
     builder.use { out ->
       out.appendLine("// Loader Strategy: ${config.loaderMode.label}")
-      out.appendLine("package $pkg;")
-      out.appendLine()
-      out.appendLine("import android.app.Application;")
-      out.appendLine()
-      out.appendLine("public class $clsName extends Application {")
-      out.appendLine("    static {")
-      out.appendLine("        System.loadLibrary(\"$moduleName\");")
-      out.appendLine("    }")
-      out.appendLine("}")
-      out.appendLine()
+      if (config.loaderMode == LoaderMode.MANUAL_LOAD_LIBRARY) {
+        out.appendLine("// Manual mode: Add System.loadLibrary(\"$moduleName\") into your Application or entry class.")
+        out.appendLine("// No companion DccApplication Smali stub was emitted for this bundle.")
+        out.appendLine()
+      } else {
+        out.appendLine("package $pkg;")
+        out.appendLine()
+        out.appendLine("import android.app.Application;")
+        out.appendLine()
+        out.appendLine("public class $clsName extends Application {")
+        out.appendLine("    static {")
+        out.appendLine("        System.loadLibrary(\"$moduleName\");")
+        out.appendLine("    }")
+        out.appendLine("}")
+        out.appendLine()
+      }
       out.appendLine("/* Protected method native declarations:")
       val byClass = linkedMapOf<String, MutableList<DexEncodedMethod>>()
       for ((_, m) in filteredEntries) {

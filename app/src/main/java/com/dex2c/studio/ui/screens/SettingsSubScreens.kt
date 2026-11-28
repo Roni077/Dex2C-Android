@@ -30,9 +30,11 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ColorLens
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -51,10 +53,10 @@ import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -66,9 +68,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -83,9 +87,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dex2c.studio.BuildConfig
 import com.dex2c.studio.R
+import com.dex2c.studio.apk.ApkSigningKeystore
+import com.dex2c.studio.apk.DebugKeystoreStatus
 import com.dex2c.studio.cloud.CloudSettings
 import com.dex2c.studio.cloud.CloudSigningMode
 import com.dex2c.studio.cloud.Dex2cWorkflowGenerator
@@ -107,8 +115,12 @@ import com.dex2c.studio.ui.components.ExpressiveMotion
 import com.dex2c.studio.ui.components.SyntaxCodeViewer
 import com.dex2c.studio.ui.components.TagPill
 import com.dex2c.studio.ui.components.expressivePressScale
-import com.dex2c.studio.ui.theme.JetBrainsMonoFontFamily
+import com.dex2c.studio.ui.theme.LocalIsDarkTheme
+import com.dex2c.studio.ui.theme.LocalMonoTextStyles
+import java.io.File
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // ------------------------------------------------------------------------------------------------
 // REUSABLE COMPONENTS & DIALOGS
@@ -125,13 +137,14 @@ fun SettingsNavRow(
 ) {
   val interactionSource = remember { MutableInteractionSource() }
   Surface(
-    shape = RoundedCornerShape(20.dp),
+    shape = MaterialTheme.shapes.medium,
     color = MaterialTheme.colorScheme.surfaceContainer,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
     modifier =
       Modifier.fillMaxWidth()
         .expressivePressScale(interactionSource)
-        .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+        .clip(MaterialTheme.shapes.medium)
+        .clickable(interactionSource = interactionSource, indication = ripple(), onClick = onClick)
         .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
   ) {
     Row(
@@ -376,6 +389,7 @@ fun AppLauncherIconDialog(
 fun SettingsAppearanceSubScreen(
   appSettings: AppSettings,
   onUpdateAppSettings: ((AppSettings) -> AppSettings) -> Unit,
+  onSelectLanguage: ((AppLanguage) -> Unit)? = null,
 ) {
   val context = LocalContext.current
   var showThemeDialog by rememberSaveable { mutableStateOf(false) }
@@ -384,7 +398,7 @@ fun SettingsAppearanceSubScreen(
 
   val colorSourceLabel =
     if (appSettings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      "Dynamic Wallpaper"
+      stringResource(R.string.onboarding_dynamic_wallpaper)
     } else {
       CURATED_ACCENT_PRESETS.firstOrNull {
         it.hex.equals(appSettings.accentSeedHex, ignoreCase = true)
@@ -430,7 +444,7 @@ fun SettingsAppearanceSubScreen(
           title = stringResource(R.string.settings_dynamic_palette),
           subtitle =
             if (supportsDynamic) stringResource(R.string.settings_dynamic_palette_desc)
-            else "Available on Android 12+ (custom accent seed used below)",
+            else stringResource(R.string.settings_dynamic_palette_unavailable),
           checked = appSettings.dynamicColor,
           enabled = supportsDynamic,
           onCheckedChange = { enabled -> onUpdateAppSettings { it.copy(dynamicColor = enabled) } },
@@ -491,13 +505,19 @@ fun SettingsAppearanceSubScreen(
       itemSummary = {
         when (it) {
           AppLanguage.SYSTEM -> stringResource(R.string.theme_mode_system_desc)
-          AppLanguage.ENGLISH -> "English (United States)"
+          AppLanguage.ENGLISH -> stringResource(R.string.settings_language_english_desc)
         }
       },
       itemIcon = { Icons.Rounded.Translate },
       testTagPrefix = "settings_language",
       testTagSuffix = { it.name.lowercase() },
-      onSelect = { lang -> onUpdateAppSettings { it.copy(appLanguage = lang) } },
+      onSelect = { lang ->
+        if (onSelectLanguage != null) {
+          onSelectLanguage(lang)
+        } else {
+          onUpdateAppSettings { it.copy(appLanguage = lang) }
+        }
+      },
       onDismiss = { showLanguageDialog = false },
     )
   }
@@ -507,7 +527,6 @@ fun SettingsAppearanceSubScreen(
 // 2. CODE EDITOR SUB-SCREEN
 // ------------------------------------------------------------------------------------------------
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsCodeEditorSubScreen(
   appSettings: AppSettings,
@@ -515,6 +534,7 @@ fun SettingsCodeEditorSubScreen(
 ) {
   var showEngineDialog by rememberSaveable { mutableStateOf(false) }
   var showSyntaxThemeDialog by rememberSaveable { mutableStateOf(false) }
+  var showLineCapDialog by rememberSaveable { mutableStateOf(false) }
 
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
@@ -534,7 +554,7 @@ fun SettingsCodeEditorSubScreen(
       SettingsNavRow(
         icon = Icons.Rounded.Palette,
         title = stringResource(R.string.settings_nav_syntax_themes),
-        subtitle = stringResource(appSettings.smaliSyntaxTheme.labelRes),
+        subtitle = "${stringResource(appSettings.smaliSyntaxTheme.labelRes)} • ${stringResource(R.string.settings_syntax_coloring_desc)}",
         onClick = { showSyntaxThemeDialog = true },
         testTag = "settings_nav_syntax_themes",
       )
@@ -572,22 +592,26 @@ fun SettingsCodeEditorSubScreen(
           onCheckedChange = { wrap -> onUpdateAppSettings { it.copy(codeWordWrap = wrap) } },
           testTag = "settings_code_word_wrap_switch",
         )
-        Spacer(Modifier.height(10.dp))
-        Text(
-          text = "Code Viewer Line Cap",
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(6.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          listOf(1000, 2500, 5000).forEach { cap ->
-            FilterChip(
-              selected = appSettings.maxCodePreviewLines == cap,
-              onClick = { onUpdateAppSettings { it.copy(maxCodePreviewLines = cap) } },
-              label = { Text("$cap lines") },
-              modifier = Modifier.testTag("settings_code_line_cap_$cap"),
+        Spacer(Modifier.height(8.dp))
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clip(MaterialTheme.shapes.small)
+              .clickable { showLineCapDialog = true }
+              .padding(vertical = 8.dp)
+              .testTag("settings_nav_code_line_cap"),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(stringResource(R.string.settings_code_line_cap), style = MaterialTheme.typography.titleSmall)
+            Text(
+              text = stringResource(R.string.settings_code_line_cap_desc),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
+          TagPill(text = "${appSettings.maxCodePreviewLines} lines")
         }
       }
     }
@@ -619,12 +643,27 @@ fun SettingsCodeEditorSubScreen(
       items = SmaliSyntaxTheme.entries,
       selectedItem = appSettings.smaliSyntaxTheme,
       itemLabel = { stringResource(it.labelRes) },
-      itemSummary = { "Smali & C++ bytecode syntax coloring" },
+      itemSummary = { stringResource(it.summaryRes) },
       itemIcon = { Icons.Rounded.Palette },
       testTagPrefix = "settings_smali_theme",
       testTagSuffix = { it.tagSuffix },
       onSelect = { theme -> onUpdateAppSettings { it.copy(smaliSyntaxTheme = theme) } },
       onDismiss = { showSyntaxThemeDialog = false },
+    )
+  }
+
+  if (showLineCapDialog) {
+    SettingsSingleChoiceDialog(
+      title = stringResource(R.string.settings_select_code_line_cap),
+      items = listOf(1000, 2500, 5000, 10000),
+      selectedItem = appSettings.maxCodePreviewLines,
+      itemLabel = { "$it lines" },
+      itemSummary = { "Render up to $it lines in Java and C/C++ code viewers" },
+      itemIcon = { Icons.Rounded.FormatSize },
+      testTagPrefix = "settings_code_line_cap",
+      testTagSuffix = { it.toString() },
+      onSelect = { cap -> onUpdateAppSettings { it.copy(maxCodePreviewLines = cap) } },
+      onDismiss = { showLineCapDialog = false },
     )
   }
 }
@@ -639,6 +678,8 @@ fun SettingsDexParserSubScreen(
   transpilerConfig: TranspilerConfig,
   onUpdateAppSettings: ((AppSettings) -> AppSettings) -> Unit,
   onGoToPipelineConfig: () -> Unit,
+  savedFilterProfileCount: Int = 0,
+  activeFilterPackage: String? = null,
 ) {
   var showLimitDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -668,7 +709,7 @@ fun SettingsDexParserSubScreen(
         Row(
           modifier =
             Modifier.fillMaxWidth()
-              .clip(RoundedCornerShape(12.dp))
+              .clip(MaterialTheme.shapes.small)
               .clickable { showLimitDialog = true }
               .padding(vertical = 8.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -687,7 +728,19 @@ fun SettingsDexParserSubScreen(
       }
     }
     item {
-      SubScreenCard(title = "DEX Disassembly & codehasan/dex2c Integration", icon = Icons.Rounded.Build) {
+      SubScreenCard(title = "DEX Analysis & Pipeline Defaults", icon = Icons.Rounded.Build) {
+        AboutRow(
+          "DEX Engine",
+          if (DexNativeEngine.isAvailable) "Androguard (035–041 + 041 Split)" else "Kotlin + smali-dexlib2",
+        )
+        AboutRow(
+          "Java Decompiler",
+          if (DexNativeEngine.isAvailable) "Rust dex-decompiler + ARSC" else "Signature Stub Fallback",
+        )
+        AboutRow(
+          "Active Filter Scope",
+          activeFilterPackage ?: "Global ($savedFilterProfileCount saved)",
+        )
         AboutRow("Default Native Module", transpilerConfig.moduleName)
         AboutRow("JNI Binding Style", transpilerConfig.jniStyle.label)
         AboutRow(
@@ -701,6 +754,7 @@ fun SettingsDexParserSubScreen(
         Spacer(Modifier.height(12.dp))
         OutlinedButton(
           onClick = onGoToPipelineConfig,
+          shape = MaterialTheme.shapes.medium,
           modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("settings_open_pipeline_btn"),
         ) {
           Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -790,7 +844,8 @@ fun SettingsGitHubCloudSubScreen(
           placeholder = { Text(com.dex2c.studio.cloud.GITHUB_CLI_CLIENT_ID) },
           leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
           singleLine = true,
-          textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = JetBrainsMonoFontFamily),
+          shape = MaterialTheme.shapes.small,
+          textStyle = LocalMonoTextStyles.current.codeMedium,
           modifier = Modifier.fillMaxWidth().testTag("settings_client_id_input"),
         )
         Spacer(Modifier.height(6.dp))
@@ -808,7 +863,7 @@ fun SettingsGitHubCloudSubScreen(
           if (!cloudSettings.isAuthenticated) {
             Button(
               onClick = onStartDeviceLogin,
-              shape = RoundedCornerShape(20.dp),
+              shape = MaterialTheme.shapes.medium,
               modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_start_device_login_btn"),
             ) {
               Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -818,7 +873,7 @@ fun SettingsGitHubCloudSubScreen(
           } else {
             OutlinedButton(
               onClick = onSignOutGitHub,
-              shape = RoundedCornerShape(20.dp),
+              shape = MaterialTheme.shapes.medium,
               modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_sign_out_btn"),
             ) {
               Text("Sign Out (@${cloudSettings.githubUsername})")
@@ -826,7 +881,7 @@ fun SettingsGitHubCloudSubScreen(
           }
           OutlinedButton(
             onClick = onOpenGitHubAppSettings,
-            shape = RoundedCornerShape(20.dp),
+            shape = MaterialTheme.shapes.medium,
             modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_open_github_dev_btn"),
           ) {
             Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -839,6 +894,27 @@ fun SettingsGitHubCloudSubScreen(
 
     item {
       SubScreenCard(title = stringResource(R.string.settings_card_workspace_repo), icon = Icons.Rounded.CloudQueue) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "Workflow Status",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          TagPill(
+            text = if (cloudSettings.workflowInitialized) "Workflow Synced" else "Not Initialized",
+            containerColor =
+              if (cloudSettings.workflowInitialized) MaterialTheme.colorScheme.primaryContainer
+              else MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor =
+              if (cloudSettings.workflowInitialized) MaterialTheme.colorScheme.onPrimaryContainer
+              else MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Spacer(Modifier.height(10.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedTextField(
             value = cloudSettings.repoOwner,
@@ -846,7 +922,8 @@ fun SettingsGitHubCloudSubScreen(
             label = { Text(stringResource(R.string.settings_repo_owner)) },
             placeholder = { Text(cloudSettings.githubUsername.ifBlank { "username" }) },
             singleLine = true,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+            shape = MaterialTheme.shapes.small,
+            textStyle = LocalMonoTextStyles.current.codeMedium,
             modifier = Modifier.weight(1f).testTag("settings_repo_owner_input"),
           )
           OutlinedTextField(
@@ -854,7 +931,8 @@ fun SettingsGitHubCloudSubScreen(
             onValueChange = { v -> onUpdateCloudSettings { it.copy(repoName = v.trim()) } },
             label = { Text(stringResource(R.string.settings_repo_name)) },
             singleLine = true,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+            shape = MaterialTheme.shapes.small,
+            textStyle = LocalMonoTextStyles.current.codeMedium,
             modifier = Modifier.weight(1.4f).testTag("settings_repo_name_input"),
           )
         }
@@ -864,7 +942,8 @@ fun SettingsGitHubCloudSubScreen(
           onValueChange = { v -> onUpdateCloudSettings { it.copy(defaultBranch = v.trim()) } },
           label = { Text(stringResource(R.string.settings_target_branch)) },
           singleLine = true,
-          textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+          shape = MaterialTheme.shapes.small,
+          textStyle = LocalMonoTextStyles.current.codeMedium,
           modifier = Modifier.fillMaxWidth().testTag("settings_repo_branch_input"),
         )
         Spacer(Modifier.height(10.dp))
@@ -883,6 +962,7 @@ fun SettingsGitHubCloudSubScreen(
           Button(
             onClick = onSyncWorkflowToRepo,
             enabled = cloudSettings.isAuthenticated,
+            shape = MaterialTheme.shapes.medium,
             modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_sync_workflow_btn"),
           ) {
             Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -891,6 +971,7 @@ fun SettingsGitHubCloudSubScreen(
           }
           OutlinedButton(
             onClick = { showYamlPreview = !showYamlPreview },
+            shape = MaterialTheme.shapes.medium,
             modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_toggle_yaml_preview_btn"),
           ) {
             Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -938,12 +1019,22 @@ fun SettingsGitHubCloudSubScreen(
 fun SettingsNdkSigningSubScreen(
   cloudSettings: CloudSettings,
   onUpdateCloudSettings: ((CloudSettings) -> CloudSettings) -> Unit,
+  onRegenerateDebugKeystore: () -> Unit = {},
 ) {
+  val context = LocalContext.current
   var showNdkDialog by rememberSaveable { mutableStateOf(false) }
   var showJdkDialog by rememberSaveable { mutableStateOf(false) }
   var showSigningDialog by rememberSaveable { mutableStateOf(false) }
   var showUploadDialog by rememberSaveable { mutableStateOf(false) }
   var showPollDialog by rememberSaveable { mutableStateOf(false) }
+  var showRegenerateKeystoreDialog by rememberSaveable { mutableStateOf(false) }
+  var keystoreRefreshTick by remember { mutableIntStateOf(0) }
+  var keystoreStatus by remember { mutableStateOf<DebugKeystoreStatus?>(null) }
+  var keystoreToast by remember { mutableStateOf<String?>(null) }
+
+  LaunchedEffect(context, keystoreRefreshTick) {
+    keystoreStatus = withContext(Dispatchers.IO) { ApkSigningKeystore.inspectDebugKeystoreStatus(context) }
+  }
 
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
@@ -955,7 +1046,7 @@ fun SettingsNdkSigningSubScreen(
         Row(
           modifier =
             Modifier.fillMaxWidth()
-              .clip(RoundedCornerShape(12.dp))
+              .clip(MaterialTheme.shapes.small)
               .clickable { showNdkDialog = true }
               .padding(vertical = 8.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -975,7 +1066,7 @@ fun SettingsNdkSigningSubScreen(
         Row(
           modifier =
             Modifier.fillMaxWidth()
-              .clip(RoundedCornerShape(12.dp))
+              .clip(MaterialTheme.shapes.small)
               .clickable { showJdkDialog = true }
               .padding(vertical = 8.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -999,21 +1090,57 @@ fun SettingsNdkSigningSubScreen(
         Row(
           modifier =
             Modifier.fillMaxWidth()
-              .clip(RoundedCornerShape(12.dp))
+              .clip(MaterialTheme.shapes.small)
               .clickable { showSigningDialog = true }
               .padding(vertical = 8.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(stringResource(cloudSettings.signingMode.labelRes), style = MaterialTheme.typography.titleSmall)
+          Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(stringResource(R.string.settings_cloud_signing_mode), style = MaterialTheme.typography.titleSmall)
             Text(
-              text = stringResource(cloudSettings.signingMode.summaryRes),
+              text = "${stringResource(cloudSettings.signingMode.labelRes)} — ${stringResource(cloudSettings.signingMode.summaryRes)}",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-          TagPill(text = stringResource(cloudSettings.signingMode.labelRes))
+          TagPill(
+            text =
+              if (cloudSettings.signingMode == CloudSigningMode.DEBUG_AUTO) "Auto Debug"
+              else "Repo Secrets",
+          )
+        }
+      }
+    }
+
+    item {
+      SubScreenCard(title = stringResource(R.string.settings_card_local_signing), icon = Icons.Rounded.VerifiedUser) {
+        AboutRow(
+          "Local Signer",
+          if (DexNativeEngine.isAvailable) "Rust apkparser (v2 + v3)" else "Unsigned Fallback",
+        )
+        AboutRow("ELF Page Alignment", "16 KB (16384 B)")
+        AboutRow(
+          "Debug Keystore",
+          when {
+            keystoreStatus == null -> "Checking…"
+            keystoreStatus!!.initialized -> "${keystoreStatus!!.keyAlgorithm} (${formatByteSize(keystoreStatus!!.sizeBytes)})"
+            else -> "Auto-generated on export"
+          },
+        )
+        if (keystoreToast != null) {
+          Spacer(Modifier.height(8.dp))
+          SettingsStatusBanner(text = keystoreToast!!)
+        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(
+          onClick = { showRegenerateKeystoreDialog = true },
+          shape = MaterialTheme.shapes.medium,
+          modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("settings_regenerate_keystore_btn"),
+        ) {
+          Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(8.dp))
+          Text(stringResource(R.string.settings_regenerate_keystore))
         }
       }
     }
@@ -1023,7 +1150,7 @@ fun SettingsNdkSigningSubScreen(
         Row(
           modifier =
             Modifier.fillMaxWidth()
-              .clip(RoundedCornerShape(12.dp))
+              .clip(MaterialTheme.shapes.small)
               .clickable { showUploadDialog = true }
               .padding(vertical = 8.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -1032,7 +1159,7 @@ fun SettingsNdkSigningSubScreen(
           Column(modifier = Modifier.weight(1f)) {
             Text("Workflow Output APK Cap", style = MaterialTheme.typography.titleSmall)
             Text(
-              text = "Max direct release upload: ${cloudSettings.maxDirectUploadMb} MB",
+              text = "Max direct release upload: ${cloudSettings.maxDirectUploadMb} MB (GitHub limit ≤ 95 MB)",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1043,7 +1170,7 @@ fun SettingsNdkSigningSubScreen(
         Row(
           modifier =
             Modifier.fillMaxWidth()
-              .clip(RoundedCornerShape(12.dp))
+              .clip(MaterialTheme.shapes.small)
               .clickable { showPollDialog = true }
               .padding(vertical = 8.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -1111,10 +1238,10 @@ fun SettingsNdkSigningSubScreen(
   if (showUploadDialog) {
     SettingsSingleChoiceDialog(
       title = stringResource(R.string.settings_select_upload_cap),
-      items = listOf(50, 100, 200, 500),
+      items = listOf(25, 45, 75, 95),
       selectedItem = cloudSettings.maxDirectUploadMb,
       itemLabel = { "$it MB" },
-      itemSummary = { "Cap workflow direct release artifact uploads at $it MB" },
+      itemSummary = { "Cap direct GitHub repository APK uploads at $it MB" },
       testTagPrefix = "settings_upload_limit",
       testTagSuffix = { it.toString() },
       onSelect = { mb -> onUpdateCloudSettings { it.copy(maxDirectUploadMb = mb) } },
@@ -1125,7 +1252,7 @@ fun SettingsNdkSigningSubScreen(
   if (showPollDialog) {
     SettingsSingleChoiceDialog(
       title = stringResource(R.string.settings_select_poll_interval),
-      items = listOf(5, 10, 15, 30),
+      items = listOf(4, 6, 10, 15, 30),
       selectedItem = cloudSettings.pollIntervalSeconds,
       itemLabel = { "${it}s" },
       itemSummary = { "Poll GitHub Actions workflow status every $it seconds" },
@@ -1133,6 +1260,33 @@ fun SettingsNdkSigningSubScreen(
       testTagSuffix = { it.toString() },
       onSelect = { sec -> onUpdateCloudSettings { it.copy(pollIntervalSeconds = sec) } },
       onDismiss = { showPollDialog = false },
+    )
+  }
+
+  if (showRegenerateKeystoreDialog) {
+    AlertDialog(
+      onDismissRequest = { showRegenerateKeystoreDialog = false },
+      shape = RoundedCornerShape(28.dp),
+      title = { Text(stringResource(R.string.settings_confirm_regenerate_keystore_title)) },
+      text = { Text(stringResource(R.string.settings_confirm_regenerate_keystore_desc)) },
+      confirmButton = {
+        Button(
+          onClick = {
+            showRegenerateKeystoreDialog = false
+            onRegenerateDebugKeystore()
+            keystoreRefreshTick++
+            keystoreToast = context.getString(R.string.settings_keystore_regenerated_toast)
+          },
+          modifier = Modifier.testTag("confirm_regenerate_keystore_btn"),
+        ) {
+          Text("Regenerate")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showRegenerateKeystoreDialog = false }, modifier = Modifier.testTag("nested_back_btn")) {
+          Text(stringResource(R.string.action_cancel))
+        }
+      },
     )
   }
 }
@@ -1163,6 +1317,30 @@ fun SettingsNotificationsSubScreen(
           onCheckedChange = onToggleNotifications,
           testTag = "settings_notifications_switch",
         )
+        Spacer(Modifier.height(8.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text("Notification Channel", style = MaterialTheme.typography.titleSmall)
+            Text(
+              text = "Theme accent synced (${stringResource(appSettings.themeMode.labelRes)})",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          TagPill(
+            text = if (hasNotificationPermission) "Granted" else "Permission Needed",
+            containerColor =
+              if (hasNotificationPermission) MaterialTheme.colorScheme.primaryContainer
+              else MaterialTheme.colorScheme.errorContainer,
+            contentColor =
+              if (hasNotificationPermission) MaterialTheme.colorScheme.onPrimaryContainer
+              else MaterialTheme.colorScheme.onErrorContainer,
+          )
+        }
       }
     }
 
@@ -1177,6 +1355,7 @@ fun SettingsNotificationsSubScreen(
           Spacer(Modifier.height(10.dp))
           Button(
             onClick = onRequestPermission,
+            shape = MaterialTheme.shapes.medium,
             modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("settings_request_permission_btn"),
           ) {
             Text(stringResource(R.string.settings_allow_permission))
@@ -1199,19 +1378,24 @@ fun SettingsStorageResetSubScreen(
   onResetAllSettings: (clearGitHubSession: Boolean) -> Unit,
   onTrimMemory: () -> Unit = {},
   onClearDiskCache: () -> Unit = {},
+  savedFilterProfileCount: Int = 0,
+  onClearFilterProfiles: () -> Unit = {},
 ) {
   val context = LocalContext.current
-  var diskCacheKb by remember { mutableLongStateOf(computeCacheSizeKb(context)) }
+  var refreshTick by remember { mutableIntStateOf(0) }
+  var cacheBreakdown by remember { mutableStateOf<StorageCacheBreakdown?>(null) }
+  var heapMetrics by remember { mutableStateOf(readHeapMetrics()) }
   var statusToast by remember { mutableStateOf<String?>(null) }
   var showClearHistoryDialog by rememberSaveable { mutableStateOf(false) }
+  var showClearFiltersDialog by rememberSaveable { mutableStateOf(false) }
   var showClearCacheDialog by rememberSaveable { mutableStateOf(false) }
   var showResetDialog by rememberSaveable { mutableStateOf(false) }
   var alsoSignOutOnReset by rememberSaveable { mutableStateOf(false) }
 
-  val runtime = Runtime.getRuntime()
-  val usedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
-  val totalMb = runtime.totalMemory() / (1024 * 1024)
-  val maxMb = runtime.maxMemory() / (1024 * 1024)
+  LaunchedEffect(context, refreshTick) {
+    cacheBreakdown = withContext(Dispatchers.IO) { computeCacheBreakdown(context) }
+    heapMetrics = readHeapMetrics()
+  }
 
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
@@ -1220,22 +1404,39 @@ fun SettingsStorageResetSubScreen(
   ) {
     item {
       SubScreenCard(title = stringResource(R.string.settings_nav_memory_management), icon = Icons.Rounded.Memory) {
-        AboutRow(stringResource(R.string.settings_memory_heap_label), "$usedMb MB / $totalMb MB (Max: $maxMb MB)")
-        AboutRow(stringResource(R.string.settings_disk_cache_label), formatCacheSize(diskCacheKb))
+        AboutRow(
+          stringResource(R.string.settings_memory_heap_label),
+          "${heapMetrics.usedMb} MB / ${heapMetrics.totalMb} MB (Max: ${heapMetrics.maxMb} MB)",
+        )
+        AboutRow(
+          stringResource(R.string.settings_disk_cache_label),
+          cacheBreakdown?.let { formatCacheSize(it.totalCacheKb) } ?: "Calculating…",
+        )
+        AboutRow(
+          "Bundle Staging",
+          cacheBreakdown?.let {
+            if (it.bundleStagingKb > 0L) formatCacheSize(it.bundleStagingKb) else "Clean (auto-pruned)"
+          } ?: "Calculating…",
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+          text = stringResource(R.string.settings_auto_cleanup_note),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         if (statusToast != null) {
-          Spacer(Modifier.height(8.dp))
-          Text(
-            text = statusToast!!,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
-          )
+          Spacer(Modifier.height(10.dp))
+          SettingsStatusBanner(text = statusToast!!)
         }
         Spacer(Modifier.height(14.dp))
         OutlinedButton(
           onClick = {
             onTrimMemory()
+            heapMetrics = readHeapMetrics()
+            refreshTick++
             statusToast = context.getString(R.string.settings_memory_trimmed_toast)
           },
+          shape = MaterialTheme.shapes.medium,
           modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("settings_trim_memory_btn"),
         ) {
           Icon(Icons.Rounded.Memory, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1245,6 +1446,7 @@ fun SettingsStorageResetSubScreen(
         Spacer(Modifier.height(8.dp))
         Button(
           onClick = { showClearCacheDialog = true },
+          shape = MaterialTheme.shapes.medium,
           modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("settings_clear_disk_cache_btn"),
         ) {
           Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1271,15 +1473,46 @@ fun SettingsStorageResetSubScreen(
           }
           TagPill(text = "$recentHistoryCount items")
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
         OutlinedButton(
           onClick = { showClearHistoryDialog = true },
           enabled = recentHistoryCount > 0,
+          shape = MaterialTheme.shapes.medium,
           modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("settings_clear_history_btn"),
         ) {
           Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(8.dp))
           Text(stringResource(R.string.settings_clear_recent_history))
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(stringResource(R.string.settings_saved_filter_profiles), style = MaterialTheme.typography.titleSmall)
+            Text(
+              text = "Per-APK scoped filter.txt rule profiles cached automatically",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          TagPill(
+            text = "$savedFilterProfileCount profiles",
+            modifier = Modifier.testTag("settings_filter_profiles_count"),
+          )
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+          onClick = { showClearFiltersDialog = true },
+          enabled = savedFilterProfileCount > 0,
+          shape = MaterialTheme.shapes.medium,
+          modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("settings_clear_filter_profiles_btn"),
+        ) {
+          Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(8.dp))
+          Text(stringResource(R.string.settings_clear_filter_profiles))
         }
       }
     }
@@ -1287,7 +1520,7 @@ fun SettingsStorageResetSubScreen(
     item {
       SubScreenCard(title = stringResource(R.string.settings_restore_defaults), icon = Icons.Rounded.RestartAlt) {
         Text(
-          text = "Reset Appearance, Code Editor formatting, DEX Parser defaults, Transpiler Pipeline options, and NDK/Signing settings.",
+          text = "Reset Appearance, Code Editor formatting, DEX Parser defaults, saved per-APK filter profiles, Transpiler Pipeline options, and NDK/Signing settings.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1297,6 +1530,7 @@ fun SettingsStorageResetSubScreen(
             alsoSignOutOnReset = false
             showResetDialog = true
           },
+          shape = MaterialTheme.shapes.medium,
           colors =
             ButtonDefaults.buttonColors(
               containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -1323,7 +1557,7 @@ fun SettingsStorageResetSubScreen(
           onClick = {
             showClearCacheDialog = false
             onClearDiskCache()
-            diskCacheKb = computeCacheSizeKb(context)
+            refreshTick++
             statusToast = context.getString(R.string.settings_disk_cache_cleared_toast)
           },
           modifier = Modifier.testTag("confirm_clear_cache_btn"),
@@ -1333,7 +1567,7 @@ fun SettingsStorageResetSubScreen(
       },
       dismissButton = {
         TextButton(onClick = { showClearCacheDialog = false }, modifier = Modifier.testTag("nested_back_btn")) {
-          Text("Cancel")
+          Text(stringResource(R.string.action_cancel))
         }
       },
     )
@@ -1360,7 +1594,35 @@ fun SettingsStorageResetSubScreen(
       },
       dismissButton = {
         TextButton(onClick = { showClearHistoryDialog = false }, modifier = Modifier.testTag("nested_back_btn")) {
-          Text("Cancel")
+          Text(stringResource(R.string.action_cancel))
+        }
+      },
+    )
+  }
+
+  if (showClearFiltersDialog) {
+    AlertDialog(
+      onDismissRequest = { showClearFiltersDialog = false },
+      shape = RoundedCornerShape(28.dp),
+      title = { Text(stringResource(R.string.settings_confirm_clear_filters_title)) },
+      text = {
+        Text(stringResource(R.string.settings_confirm_clear_filters_desc, savedFilterProfileCount))
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showClearFiltersDialog = false
+            onClearFilterProfiles()
+            statusToast = context.getString(R.string.settings_filter_profiles_cleared_toast)
+          },
+          modifier = Modifier.testTag("confirm_clear_filter_profiles_btn"),
+        ) {
+          Text("Clear Profiles")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showClearFiltersDialog = false }, modifier = Modifier.testTag("nested_back_btn")) {
+          Text(stringResource(R.string.action_cancel))
         }
       },
     )
@@ -1403,7 +1665,7 @@ fun SettingsStorageResetSubScreen(
       },
       dismissButton = {
         TextButton(onClick = { showResetDialog = false }, modifier = Modifier.testTag("nested_back_btn")) {
-          Text("Cancel")
+          Text(stringResource(R.string.action_cancel))
         }
       },
     )
@@ -1421,8 +1683,11 @@ fun SettingsAboutSubScreen(
   onCopyText: (String) -> Unit,
   onOpenTelegramChannel: () -> Unit = {},
 ) {
+  val activeEngineLabel = resolveShortNativeEngineLabel()
+  val isNative = DexNativeEngine.isAvailable
+
   LazyColumn(
-    modifier = Modifier.fillMaxSize(),
+    modifier = Modifier.fillMaxSize().testTag("settings_about_list"),
     contentPadding = PaddingValues(16.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
@@ -1433,17 +1698,17 @@ fun SettingsAboutSubScreen(
           horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
           Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = MaterialTheme.shapes.small,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
             modifier = Modifier.size(56.dp),
           ) {
-            val isDark = com.dex2c.studio.ui.theme.LocalIsDarkTheme.current
+            val isDark = LocalIsDarkTheme.current
             Image(
               painter = painterResource(id = if (isDark) R.drawable.ic_dex2c_dark_src else R.drawable.ic_dex2c_light_src),
               contentDescription = stringResource(R.string.app_name),
               contentScale = ContentScale.Crop,
-              modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)),
+              modifier = Modifier.fillMaxSize().clip(MaterialTheme.shapes.small),
             )
           }
           Column {
@@ -1463,15 +1728,11 @@ fun SettingsAboutSubScreen(
     }
 
     item {
-      SubScreenCard(title = "Dex2C Studio", icon = Icons.Rounded.Info) {
+      SubScreenCard(title = stringResource(R.string.settings_about_app_engine_card), icon = Icons.Rounded.Info) {
         AboutRow("App Name", stringResource(R.string.app_name))
         AboutRow("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         AboutRow("Application ID", BuildConfig.APPLICATION_ID)
-        AboutRow(
-          "Active DEX Engine",
-          if (DexNativeEngine.isAvailable) "⚡ Rust Native (v${DexNativeEngine.nativeEngineVersion ?: "0.2.0"})"
-          else "Kotlin DexFile + smali-dexlib2",
-        )
+        AboutRow("Active DEX Engine", activeEngineLabel)
         AboutRow("Supported DEX Formats", "035, 037, 038, 039, 040, 041")
         AboutRow("Default Module Name", transpilerConfig.moduleName)
       }
@@ -1481,27 +1742,39 @@ fun SettingsAboutSubScreen(
       SubScreenCard(title = "Rust Native Engine Subsystems", icon = Icons.Rounded.Speed) {
         AboutRow(
           "Engine Shared Library",
-          if (DexNativeEngine.isAvailable) "Active ⚡ (librust_dex2c.so)" else "JVM Fallback Mode",
+          if (isNative) "Active (librust_dex2c.so)" else "JVM Fallback Mode",
         )
         AboutRow(
           "DEX Class Parser",
-          if (DexNativeEngine.isAvailable) "Rust Zero-Copy Buffer (D2CN)" else "smali-dexlib2 / Kotlin",
+          if (isNative) "Androguard dex-parser + D2CN" else "smali-dexlib2 / Kotlin",
         )
         AboutRow(
-          "Smali Disassembler",
-          if (DexNativeEngine.isAvailable) "Rust Native (DalvikDisassembler)" else "Google baksmali",
+          "Dalvik Disassembler & CFG",
+          if (isNative) "Androguard dex-bytecode" else "Kotlin Disassembler",
         )
         AboutRow(
-          "Filter Evaluation Engine",
-          if (DexNativeEngine.isAvailable) "Rust SIMD RegexSet" else "Kotlin Regex Engine",
+          "Java Decompiler",
+          if (isNative) "Rust dex-decompiler + ARSC" else "Signature Stub Fallback",
+        )
+        AboutRow(
+          "APK / AXML / 041 Inspector",
+          if (isNative) "Rust apkparser + axml-parser" else "ZipInputStream / PackageManager",
+        )
+        AboutRow(
+          "Bytecode Edit Verifier",
+          if (isNative) "dex2c-dex RegType Verifier" else "Structural Header Check",
+        )
+        AboutRow(
+          "Local APK Signer",
+          if (isNative) "Rust 16KB v2/v3 Signer" else "Unsigned Archive Fallback",
+        )
+        AboutRow(
+          "Filter & Regex Engine",
+          if (isNative) "Rust SIMD RegexSet + FilterTokenizer" else "Kotlin Regex Fallback",
         )
         AboutRow(
           "Smali Text Editor",
           if (appSettings.editorEngine == EditorEngineType.RUST_HYBRID) "Rust B-Tree Rope (dex2c-editor)" else "Sora Editor (Legacy)",
-        )
-        AboutRow(
-          "filter.txt Backend",
-          if (DexNativeEngine.isAvailable) "Rust FilterTokenizer + Validator" else "Kotlin Fallback Tokenizer",
         )
       }
     }
@@ -1510,13 +1783,25 @@ fun SettingsAboutSubScreen(
       SubScreenCard(title = stringResource(R.string.settings_bundled_toolchains), icon = Icons.Rounded.Build) {
         Text(
           text =
-            "• High-performance Rust Native Engine (librust_dex2c.so) for zero-copy parsing, SIMD filtering, Dalvik disassembly & B-Tree editing\n" +
+            "• Rust Native Engine (librust_dex2c.so) integrating Androguard dex-parser, dex-bytecode, axml-parser, apkparser, and dex-decompiler\n" +
+              "• Pure-Rust 16KB page-aligned v2/v3 APK signer, dex2c-dex RegType bytecode verifier & SIMD filter.txt validator\n" +
               "• codehasan/dex2c native transpiler with OLLVM & 16KB alignment (dcc.cfg, filter.txt)\n" +
-              "• Google smali-dexlib2 & smali-baksmali class disassembly fallback + Kotlin CFG analysis\n" +
-              "• GitHub OAuth Device Flow + Private Workspace dex2c.yml Actions + WorkManager push alerts",
+              "• Google smali-dexlib2, baksmali & smali-assembler + GitHub OAuth Device Flow Cloud CI",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(
+          onClick = {
+            onCopyText(buildSettingsDiagnosticsSummary(appSettings, transpilerConfig, activeEngineLabel))
+          },
+          shape = MaterialTheme.shapes.medium,
+          modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("settings_copy_diagnostics_btn"),
+        ) {
+          Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(Modifier.width(8.dp))
+          Text(stringResource(R.string.settings_copy_diagnostics))
+        }
       }
     }
 
@@ -1531,7 +1816,7 @@ fun SettingsAboutSubScreen(
           horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
           Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = MaterialTheme.shapes.small,
             color = com.dex2c.studio.ui.components.TelegramBrandColor,
             modifier = Modifier.size(48.dp),
           ) {
@@ -1548,7 +1833,7 @@ fun SettingsAboutSubScreen(
             Text(
               text = stringResource(R.string.settings_community_telegram_title),
               style = MaterialTheme.typography.titleMedium,
-              fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+              fontWeight = FontWeight.SemiBold,
             )
             Text(
               text = stringResource(R.string.settings_community_telegram_desc),
@@ -1561,7 +1846,7 @@ fun SettingsAboutSubScreen(
         Button(
           onClick = onOpenTelegramChannel,
           modifier = Modifier.fillMaxWidth().testTag("settings_join_telegram_btn"),
-          shape = RoundedCornerShape(14.dp),
+          shape = MaterialTheme.shapes.small,
           colors =
             ButtonDefaults.buttonColors(
               containerColor = com.dex2c.studio.ui.components.TelegramBrandColor,
@@ -1576,7 +1861,7 @@ fun SettingsAboutSubScreen(
           Spacer(modifier = Modifier.width(8.dp))
           Text(
             text = stringResource(R.string.settings_community_telegram_btn),
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            fontWeight = FontWeight.Bold,
           )
         }
       }
@@ -1588,19 +1873,106 @@ fun SettingsAboutSubScreen(
 // COMMON HELPERS
 // ------------------------------------------------------------------------------------------------
 
-private fun computeCacheSizeKb(context: Context): Long {
+private data class StorageCacheBreakdown(
+  val totalCacheKb: Long,
+  val bundleStagingKb: Long,
+)
+
+private data class HeapMetrics(
+  val usedMb: Long,
+  val totalMb: Long,
+  val maxMb: Long,
+)
+
+private fun readHeapMetrics(): HeapMetrics {
+  val runtime = Runtime.getRuntime()
+  val usedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
+  val totalMb = runtime.totalMemory() / (1024 * 1024)
+  val maxMb = runtime.maxMemory() / (1024 * 1024)
+  return HeapMetrics(usedMb = usedMb, totalMb = totalMb, maxMb = maxMb)
+}
+
+private fun computeCacheBreakdown(context: Context): StorageCacheBreakdown {
   return runCatching {
     var totalBytes = 0L
     context.cacheDir?.walkTopDown()?.forEach { if (it.isFile) totalBytes += it.length() }
     context.codeCacheDir?.walkTopDown()?.forEach { if (it.isFile) totalBytes += it.length() }
-    totalBytes / 1024
-  }.getOrDefault(0L)
+    var bundleBytes = 0L
+    val bundleDir = context.cacheDir?.let { File(it, "dex2c_bundle") }
+    if (bundleDir != null && bundleDir.exists()) {
+      bundleDir.walkTopDown().forEach { if (it.isFile) bundleBytes += it.length() }
+    }
+    StorageCacheBreakdown(
+      totalCacheKb = totalBytes / 1024L,
+      bundleStagingKb = bundleBytes / 1024L,
+    )
+  }.getOrDefault(StorageCacheBreakdown(0L, 0L))
 }
 
 private fun formatCacheSize(kb: Long): String {
   return when {
     kb >= 1024 -> String.format(java.util.Locale.US, "%.1f MB", kb / 1024.0)
     else -> "$kb KB"
+  }
+}
+
+private fun formatByteSize(bytes: Long): String {
+  if (bytes <= 0L) return "0 B"
+  return when {
+    bytes >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    bytes >= 1024L -> String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0)
+    else -> "$bytes B"
+  }
+}
+
+internal fun resolveShortNativeEngineLabel(): String {
+  if (!DexNativeEngine.isAvailable) return "Kotlin DexFile + smali-dexlib2"
+  val raw = DexNativeEngine.nativeEngineVersion?.trim().orEmpty()
+  val verToken =
+    Regex("""\b(\d+\.\d+\.\d+)\b""").find(raw)?.groupValues?.getOrNull(1) ?: "0.2.0"
+  return "Rust Native $verToken (Androguard)"
+}
+
+internal fun buildSettingsDiagnosticsSummary(
+  appSettings: AppSettings,
+  transpilerConfig: TranspilerConfig,
+  activeEngineLabel: String,
+): String =
+  buildString {
+    appendLine("Dex2C Studio Diagnostics")
+    appendLine("Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+    appendLine("Application ID: ${BuildConfig.APPLICATION_ID}")
+    appendLine("Android SDK: ${Build.VERSION.SDK_INT} (${Build.MODEL})")
+    appendLine("DEX Engine: $activeEngineLabel")
+    appendLine("Editor Engine: ${appSettings.editorEngine.name}")
+    appendLine("Theme: ${appSettings.themeMode.name} (Dynamic=${appSettings.dynamicColor})")
+    appendLine("Module: ${transpilerConfig.moduleName} (${transpilerConfig.jniStyle.name}, ${transpilerConfig.targetLanguage.name})")
+    append("16KB Alignment: ${transpilerConfig.ollvm.align16KbPages} • OLLVM: ${transpilerConfig.ollvm.enabled}")
+  }
+
+@Composable
+private fun SettingsStatusBanner(text: String) {
+  Surface(
+    shape = MaterialTheme.shapes.small,
+    color = MaterialTheme.colorScheme.primaryContainer,
+    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.CheckCircle,
+        contentDescription = null,
+        modifier = Modifier.size(16.dp),
+      )
+      Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+      )
+    }
   }
 }
 
@@ -1611,12 +1983,20 @@ private fun AboutRow(label: String, value: String) {
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+      text = label,
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.weight(1f).padding(end = 12.dp),
+    )
     Text(
       text = value,
-      style = MaterialTheme.typography.bodySmall,
-      fontFamily = JetBrainsMonoFontFamily,
+      style = LocalMonoTextStyles.current.codeSmall,
       color = MaterialTheme.colorScheme.onSurface,
+      textAlign = TextAlign.End,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1.1f, fill = false),
     )
   }
 }
@@ -1630,7 +2010,7 @@ fun SubScreenCard(
 ) {
   Surface(
     modifier = modifier.fillMaxWidth().animateContentSize(ExpressiveMotion.spatialSpring()),
-    shape = RoundedCornerShape(24.dp),
+    shape = MaterialTheme.shapes.large,
     color = MaterialTheme.colorScheme.surfaceContainer,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
   ) {
@@ -1640,7 +2020,7 @@ fun SubScreenCard(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Surface(
-          shape = RoundedCornerShape(8.dp),
+          shape = MaterialTheme.shapes.extraSmall,
           color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
           contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
           modifier = Modifier.size(28.dp),

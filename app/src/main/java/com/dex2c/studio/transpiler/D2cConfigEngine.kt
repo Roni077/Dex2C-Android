@@ -747,6 +747,7 @@ object DccConfigCodec {
         """
         |  "ollvm": {
         |    "enable": true,
+        |    "align_16kb": ${config.ollvm.align16KbPages},
         |    "flags": "${escapeJson(flags)}"
         |  },
         """.trimMargin()
@@ -754,7 +755,8 @@ object DccConfigCodec {
         """
         |  "ollvm": {
         |    "enable": false,
-        |    "flags": "-fvisibility=hidden -mllvm -fla -mllvm -split -mllvm -split_num=5 -mllvm -sub -mllvm -sub_loop=5 -mllvm -sobf -mllvm -bcf_loop=5 -mllvm -bcf_prob=100"
+        |    "align_16kb": ${config.ollvm.align16KbPages},
+        |    "flags": ""
         |  },
         """.trimMargin()
       }
@@ -796,9 +798,10 @@ object DccConfigCodec {
 
     val dynamicReg =
       (map["dynamic_register"] as? Boolean) ?: (base.jniStyle == JniBindingStyle.REGISTER_NATIVES)
-    val obf = (map["obfuscate"] as? Boolean) ?: false
-    val strEnc = (map["string_encryption"] as? Boolean) ?: (obf || base.stringEncryption)
-    val cfFlat = (map["control_flow_flattening"] as? Boolean) ?: (obf || base.controlFlowFlattening)
+    val obfExplicit = map["obfuscate"] as? Boolean
+    val strEnc = (map["string_encryption"] as? Boolean) ?: obfExplicit ?: base.stringEncryption
+    val cfFlat =
+      (map["control_flow_flattening"] as? Boolean) ?: obfExplicit ?: base.controlFlowFlattening
     val langStr = ((map["source_lang"] as? String) ?: base.targetLanguage.extension).lowercase()
     val lang = if (langStr == "c") TargetCLanguage.C11 else TargetCLanguage.CPP17
     val loaderModeStr = ((map["loader_mode"] as? String) ?: "").uppercase()
@@ -827,17 +830,16 @@ object DccConfigCodec {
       }
 
     val ollvmMap = map["ollvm"] as? Map<*, *>
-    val ollvmEnable = (ollvmMap?.get("enable") as? Boolean) ?: base.ollvm.enabled
-    val ollvmFlags = (ollvmMap?.get("flags") as? String) ?: ""
     val resolvedOllvm =
       if (ollvmMap != null) {
-        base.ollvm.copy(
+        val ollvmEnable = (ollvmMap["enable"] as? Boolean) ?: base.ollvm.enabled
+        val ollvmFlags = (ollvmMap["flags"] as? String).orEmpty()
+        val align16Kb = (ollvmMap["align_16kb"] as? Boolean) ?: base.ollvm.align16KbPages
+        OllvmConfig.fromClangFlags(
+          rawFlags = ollvmFlags,
           enabled = ollvmEnable,
-          controlFlowFlattening = if (ollvmFlags.isNotEmpty()) "-mllvm -fla" in ollvmFlags else base.ollvm.controlFlowFlattening,
-          instructionSubstitution = if (ollvmFlags.isNotEmpty()) "-mllvm -sub" in ollvmFlags else base.ollvm.instructionSubstitution,
-          bogusControlFlow = if (ollvmFlags.isNotEmpty()) "-mllvm -bcf" in ollvmFlags else base.ollvm.bogusControlFlow,
-          basicBlockSplit = if (ollvmFlags.isNotEmpty()) "-mllvm -split" in ollvmFlags else base.ollvm.basicBlockSplit,
-          stringObfuscation = if (ollvmFlags.isNotEmpty()) "-mllvm -sobf" in ollvmFlags else base.ollvm.stringObfuscation,
+          align16KbPages = align16Kb,
+          base = base.ollvm,
         )
       } else {
         base.ollvm

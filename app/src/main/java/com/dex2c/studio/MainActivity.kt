@@ -110,6 +110,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -296,6 +299,8 @@ fun Dex2cApp(
   val isLoadingApps by viewModel.isLoadingApps.collectAsStateWithLifecycle()
   val appSearchQuery by viewModel.appSearchQuery.collectAsStateWithLifecycle()
   val recentFiles by viewModel.recentFiles.collectAsStateWithLifecycle()
+  val savedFilterProfileCount by viewModel.savedFilterProfileCount.collectAsStateWithLifecycle()
+  val activeFilterPackage by viewModel.activeFilterPackage.collectAsStateWithLifecycle()
   val stagingState by viewModel.stagingState.collectAsStateWithLifecycle()
   val filterMatchSummary by viewModel.filterMatchSummary.collectAsStateWithLifecycle()
   val classFilterState by viewModel.filterState.collectAsStateWithLifecycle()
@@ -360,8 +365,22 @@ fun Dex2cApp(
       }
     }
 
+  val lifecycleOwner = LocalLifecycleOwner.current
   var hasNotificationPermission by remember {
     mutableStateOf(CloudBuildNotifier.hasNotificationPermission(context))
+  }
+
+  DisposableEffect(lifecycleOwner, context) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          hasNotificationPermission = CloudBuildNotifier.hasNotificationPermission(context)
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
+    }
   }
 
   val notificationPermissionLauncher =
@@ -785,6 +804,10 @@ fun Dex2cApp(
                 onSelectAllClasses = { viewModel.selectAllClasses(it) },
                 onDeselectAllClasses = { viewModel.deselectAllClasses(it) },
                 onInvertClassSelection = { viewModel.invertClassSelection(it) },
+                onSelectAllMethodsInClass = { viewModel.selectAllMethodsInClass(it) },
+                onDeselectAllMethodsInClass = { viewModel.deselectAllMethodsInClass(it) },
+                onInvertClassMethodSelection = { viewModel.invertClassMethodSelection(it) },
+                onClearAllFilters = { viewModel.resetAllClassFilters() },
                 smaliClassState = smaliClassState,
                 smaliSyntaxTheme = appSettings.smaliSyntaxTheme,
                 onSelectClassInTwoPane = { cls -> viewModel.openClassInViewer(cls) },
@@ -935,6 +958,11 @@ fun Dex2cApp(
                 onCopyText = { copyText(it) },
                 onOpenTelegramChannel = { openTelegramUrl(telegramChannelUrl) },
                 onBack = { navController.popBackStack() },
+                savedFilterProfileCount = savedFilterProfileCount,
+                activeFilterPackage = activeFilterPackage,
+                onSelectLanguage = { viewModel.setAppLanguage(it) },
+                onClearFilterProfiles = { viewModel.clearSavedFilterProfiles() },
+                onRegenerateDebugKeystore = { viewModel.regenerateLocalDebugKeystore(context) },
               )
             }
 

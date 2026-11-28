@@ -78,31 +78,40 @@ fun PackageFolderRow(
   onWhitelistPackage: () -> Unit = {},
   onBlacklistPackage: () -> Unit = {},
   modifier: Modifier = Modifier,
+  skipSynthetic: Boolean = true,
 ) {
-  val totalMethodsCount: Int
-  val selectedCount: Int
-
-  if (methodScopeFilter == MethodScopeFilter.ALL) {
-    totalMethodsCount =
-      if (allowInit) group.totalBytecodeMethods
-      else group.subtreeClasses.sumOf { cls -> cls.allMethods.count { it.hasBytecode && !it.isInitConstructor } }
-    selectedCount =
-      if (selectedMethodIds.isEmpty()) 0
-      else group.selectedMethodCount
-  } else {
-    var total = 0
-    var selected = 0
-    for (cls in group.subtreeClasses) {
-      for (m in cls.allMethods) {
-        if (matchesMethodScope(m, methodScopeFilter) && m.hasBytecode && (allowInit || !m.isInitConstructor)) {
-          total++
-          if (m.id in selectedMethodIds) selected++
+  val (totalMethodsCount, selectedCount) =
+    remember(
+      group.subtreeClasses,
+      selectedMethodIds,
+      methodScopeFilter,
+      allowInit,
+      skipSynthetic,
+      showSelectionCheckboxes,
+    ) {
+      if (!showSelectionCheckboxes && selectedMethodIds.isEmpty()) {
+        0 to 0
+      } else {
+        var eligibleTotal = 0
+        var eligibleSelected = 0
+        var scopedTotal = 0
+        var scopedSelected = 0
+        for (cls in group.subtreeClasses) {
+          for (m in cls.allMethods) {
+            if (matchesMethodScope(m, methodScopeFilter)) {
+              scopedTotal++
+              val isSel = m.id in selectedMethodIds
+              if (isSel) scopedSelected++
+              if (m.isSelectableForTranspilation(allowInit, skipSynthetic)) {
+                eligibleTotal++
+                if (isSel) eligibleSelected++
+              }
+            }
+          }
         }
+        if (eligibleTotal > 0) eligibleTotal to eligibleSelected else scopedTotal to scopedSelected
       }
     }
-    totalMethodsCount = total
-    selectedCount = selected
-  }
 
   val toggleState =
     when {
@@ -261,10 +270,11 @@ fun CompactClassRow(
   onDeleteClass: () -> Unit = {},
   onOpenSmali: () -> Unit,
   modifier: Modifier = Modifier,
+  skipSynthetic: Boolean = true,
 ) {
   val hasAnySelected = selectedMethodIds.isNotEmpty()
   val targetIds =
-    remember(dexClass, methodScopeFilter, allowInit, showSelectionCheckboxes, hasAnySelected) {
+    remember(dexClass, methodScopeFilter, allowInit, skipSynthetic, showSelectionCheckboxes, hasAnySelected) {
       if (!showSelectionCheckboxes && !hasAnySelected) {
         emptyList()
       } else {
@@ -272,7 +282,7 @@ fun CompactClassRow(
           if (methodScopeFilter == MethodScopeFilter.ALL) dexClass.allMethods
           else dexClass.allMethods.filter { matchesMethodScope(it, methodScopeFilter) }
         val bytecodeIds =
-          scoped.filter { it.hasBytecode && (allowInit || !it.isInitConstructor) }.map { it.id }
+          scoped.filter { it.isSelectableForTranspilation(allowInit, skipSynthetic) }.map { it.id }
         bytecodeIds.ifEmpty { scoped.map { it.id } }
       }
     }
