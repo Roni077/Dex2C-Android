@@ -75,6 +75,7 @@ import com.dex2c.studio.R
 import com.dex2c.studio.dex.DexClassInfo
 import com.dex2c.studio.dex.DexEncodedMethod
 import com.dex2c.studio.dex.normalizePackageName
+import com.dex2c.studio.nativeengine.DexNativeEngine
 import com.dex2c.studio.transpiler.FilterMatchSummary
 import com.dex2c.studio.transpiler.FilterRuleEngine
 import com.dex2c.studio.transpiler.TranspilerConfig
@@ -148,9 +149,30 @@ internal fun buildNestedPackageTree(
   sortOrder: ClassSortOrder,
   defaultPackageLabel: String,
   compactMiddlePackages: Boolean = true,
+  dexBytes: ByteArray? = null,
+  dexHandle: Long = 0L,
 ): List<PackageGroup> {
   if (classes.isEmpty()) return emptyList()
 
+  // 1. High-performance Rust native engine acceleration via D2CT wire format
+  if (DexNativeEngine.isAvailable) {
+    val nativeTree = runCatching {
+      DexNativeEngine.buildPackageTreeFast(
+        classes = classes,
+        selectedMethodIds = selectedMethodIds,
+        sortOrder = sortOrder,
+        defaultPackageLabel = defaultPackageLabel,
+        compactMiddlePackages = compactMiddlePackages,
+        dexBytes = dexBytes,
+        dexHandle = dexHandle,
+      )
+    }.getOrNull()
+    if (nativeTree != null) {
+      return nativeTree
+    }
+  }
+
+  // 2. Pure Kotlin fallback (retained for Robolectric unit tests and offline JVM environments)
   class MutablePkgNode(
     val segment: String,
     val fullPath: String,
@@ -438,14 +460,16 @@ fun ClassesScreen(
   }
 
   val defaultPackageLabel = stringResource(R.string.label_default_package)
+  val activeDexBytes = (loadState as? DexLoadState.Ready)?.parsedDex?.rawBytes
   val structuralPackageGroups =
-    remember(classes, filterState.sortOrder, defaultPackageLabel, compactMiddlePackages) {
+    remember(classes, filterState.sortOrder, defaultPackageLabel, compactMiddlePackages, activeDexBytes) {
       buildNestedPackageTree(
         classes = classes,
         selectedMethodIds = emptySet(),
         sortOrder = filterState.sortOrder,
         defaultPackageLabel = defaultPackageLabel,
         compactMiddlePackages = compactMiddlePackages,
+        dexBytes = activeDexBytes,
       )
     }
 
@@ -460,6 +484,7 @@ fun ClassesScreen(
           sortOrder = filterState.sortOrder,
           defaultPackageLabel = defaultPackageLabel,
           compactMiddlePackages = compactMiddlePackages,
+          dexBytes = activeDexBytes,
         )
       } else {
         updateSelectionCounts(structuralPackageGroups, selectedMethodIds)

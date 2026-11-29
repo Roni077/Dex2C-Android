@@ -19,6 +19,10 @@ use dex2c_core::TranspilerConfig;
 use dex2c_dex::{
     evaluate_dex_methods_and_classes, verify_dex_class_json, verify_dex_method_json,
 };
+use dex2c_dex::tree::{
+    build_nested_package_tree, build_tree_from_dex_file, pack_package_tree,
+    parse_class_meta_buffer, ClassSortOrder,
+};
 use dex2c_smali::SmaliDisassembler;
 use dex2c_toolchain::{generate_android_mk, generate_application_mk, generate_cmakelists};
 use dex2c_transpiler::{generate_runtime_header, CppEmitter};
@@ -682,4 +686,226 @@ fn read_jstring_array(env: &mut JNIEnv, arr: &JObjectArray) -> Option<Vec<String
         }
     }
     Some(out)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_dex2c_studio_nativeengine_DexNativeEngine_nativeBuildPackageTree(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    sort_order: jint,
+    default_package_label: JString,
+    compact_middle_packages: jboolean,
+    active_indices: JIntArray,
+    selected_counts: JIntArray,
+) -> jbyteArray {
+    if handle == 0 {
+        return std::ptr::null_mut();
+    }
+
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let holder = &*(handle as *const DexHolder);
+        let default_label: String = if !default_package_label.is_null() {
+            env.get_string(&default_package_label)
+                .map(|s| s.into())
+                .unwrap_or_else(|_| "(default)".to_string())
+        } else {
+            "(default)".to_string()
+        };
+
+        let active_vec: Option<Vec<u32>> = if !active_indices.is_null() {
+            let len = env.get_array_length(&active_indices).unwrap_or(0);
+            if len > 0 {
+                let mut buf = vec![0i32; len as usize];
+                if env.get_int_array_region(&active_indices, 0, &mut buf).is_ok() {
+                    Some(buf.into_iter().map(|v| v as u32).collect())
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let selected_vec: Option<Vec<u32>> = if !selected_counts.is_null() {
+            let len = env.get_array_length(&selected_counts).unwrap_or(0);
+            if len > 0 {
+                let mut buf = vec![0i32; len as usize];
+                if env.get_int_array_region(&selected_counts, 0, &mut buf).is_ok() {
+                    Some(buf.into_iter().map(|v| v as u32).collect())
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let order = ClassSortOrder::from(sort_order);
+        let tree = build_tree_from_dex_file(
+            &holder.dex,
+            order,
+            &default_label,
+            compact_middle_packages == JNI_TRUE,
+            active_vec.as_deref(),
+            selected_vec.as_deref(),
+        );
+
+        let packed = pack_package_tree(&tree);
+        env.byte_array_from_slice(&packed)
+            .map(|a| a.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_dex2c_studio_nativeengine_DexNativeEngine_nativeBuildPackageTreeFromMeta(
+    mut env: JNIEnv,
+    _class: JClass,
+    meta_bytes: JByteArray,
+    sort_order: jint,
+    default_package_label: JString,
+    compact_middle_packages: jboolean,
+) -> jbyteArray {
+    if meta_bytes.is_null() {
+        return std::ptr::null_mut();
+    }
+
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let len = env.get_array_length(&meta_bytes).unwrap_or(0);
+        if len < 4 {
+            return std::ptr::null_mut();
+        }
+
+        let mut buf = vec![0i8; len as usize];
+        if env.get_byte_array_region(&meta_bytes, 0, &mut buf).is_err() {
+            return std::ptr::null_mut();
+        }
+        let u8_slice: &[u8] = std::slice::from_raw_parts(buf.as_ptr() as *const u8, buf.len());
+
+        let default_label: String = if !default_package_label.is_null() {
+            env.get_string(&default_package_label)
+                .map(|s| s.into())
+                .unwrap_or_else(|_| "(default)".to_string())
+        } else {
+            "(default)".to_string()
+        };
+
+        let inputs = match parse_class_meta_buffer(u8_slice) {
+            Some(i) => i,
+            None => return std::ptr::null_mut(),
+        };
+
+        let order = ClassSortOrder::from(sort_order);
+        let tree = build_nested_package_tree(
+            &inputs,
+            order,
+            &default_label,
+            compact_middle_packages == JNI_TRUE,
+        );
+
+        let packed = pack_package_tree(&tree);
+        env.byte_array_from_slice(&packed)
+            .map(|a| a.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_dex2c_studio_nativeengine_DexNativeEngine_nativeBuildPackageTreeFromDexBytes(
+    mut env: JNIEnv,
+    _class: JClass,
+    dex_bytes: JByteArray,
+    sort_order: jint,
+    default_package_label: JString,
+    compact_middle_packages: jboolean,
+    active_indices: JIntArray,
+    selected_counts: JIntArray,
+) -> jbyteArray {
+    if dex_bytes.is_null() {
+        return std::ptr::null_mut();
+    }
+
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let len = env.get_array_length(&dex_bytes).unwrap_or(0);
+        if len < 0x70 {
+            return std::ptr::null_mut();
+        }
+
+        let mut buf = vec![0i8; len as usize];
+        if env.get_byte_array_region(&dex_bytes, 0, &mut buf).is_err() {
+            return std::ptr::null_mut();
+        }
+        let u8_slice: &[u8] = std::slice::from_raw_parts(buf.as_ptr() as *const u8, buf.len());
+
+        let dex = match DexFile::parse(u8_slice) {
+            Ok(d) => d,
+            Err(_) => return std::ptr::null_mut(),
+        };
+
+        let default_label: String = if !default_package_label.is_null() {
+            env.get_string(&default_package_label)
+                .map(|s| s.into())
+                .unwrap_or_else(|_| "(default)".to_string())
+        } else {
+            "(default)".to_string()
+        };
+
+        let active_vec: Option<Vec<u32>> = if !active_indices.is_null() {
+            let len = env.get_array_length(&active_indices).unwrap_or(0);
+            if len > 0 {
+                let mut buf = vec![0i32; len as usize];
+                if env.get_int_array_region(&active_indices, 0, &mut buf).is_ok() {
+                    Some(buf.into_iter().map(|v| v as u32).collect())
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let selected_vec: Option<Vec<u32>> = if !selected_counts.is_null() {
+            let len = env.get_array_length(&selected_counts).unwrap_or(0);
+            if len > 0 {
+                let mut buf = vec![0i32; len as usize];
+                if env.get_int_array_region(&selected_counts, 0, &mut buf).is_ok() {
+                    Some(buf.into_iter().map(|v| v as u32).collect())
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let order = ClassSortOrder::from(sort_order);
+        let tree = build_tree_from_dex_file(
+            &dex,
+            order,
+            &default_label,
+            compact_middle_packages == JNI_TRUE,
+            active_vec.as_deref(),
+            selected_vec.as_deref(),
+        );
+
+        let packed = pack_package_tree(&tree);
+        env.byte_array_from_slice(&packed)
+            .map(|a| a.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+
+    result.unwrap_or(std::ptr::null_mut())
 }

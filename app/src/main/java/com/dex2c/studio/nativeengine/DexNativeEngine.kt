@@ -12,9 +12,13 @@ import com.dex2c.studio.dex.DexCatchHandler
 import com.dex2c.studio.dex.DexFieldRef
 import com.dex2c.studio.dex.DexMethodRef
 import com.dex2c.studio.dex.DexProto
+import com.dex2c.studio.dex.D2ctBinaryDecoder
+import com.dex2c.studio.dex.DexClassInfo
 import com.dex2c.studio.dex.DexTryBlock
 import com.dex2c.studio.dex.MethodControlFlowGraph
 import com.dex2c.studio.dex.OpCategory
+import com.dex2c.studio.ui.ClassSortOrder
+import com.dex2c.studio.ui.screens.PackageGroup
 
 /**
  * JNI bridge facade to the high-performance Rust native engine (`librust_dex2c.so`).
@@ -244,6 +248,34 @@ object DexNativeEngine {
   @JvmStatic
   external fun nativeGetVersion(): String?
 
+  @JvmStatic
+  external fun nativeBuildPackageTree(
+    handle: Long,
+    sortOrder: Int,
+    defaultPackageLabel: String,
+    compactMiddlePackages: Boolean,
+    activeIndices: IntArray?,
+    selectedCounts: IntArray?,
+  ): ByteArray?
+
+  @JvmStatic
+  external fun nativeBuildPackageTreeFromMeta(
+    metaBytes: ByteArray,
+    sortOrder: Int,
+    defaultPackageLabel: String,
+    compactMiddlePackages: Boolean,
+  ): ByteArray?
+
+  @JvmStatic
+  external fun nativeBuildPackageTreeFromDexBytes(
+    dexBytes: ByteArray,
+    sortOrder: Int,
+    defaultPackageLabel: String,
+    compactMiddlePackages: Boolean,
+    activeIndices: IntArray?,
+    selectedCounts: IntArray?,
+  ): ByteArray?
+
   // --- Safe Kotlin Helper APIs ---
 
   /**
@@ -268,6 +300,100 @@ object DexNativeEngine {
       null
     } finally {
       runCatching { nativeCloseDex(handle) }
+    }
+  }
+
+  /**
+   * Fast hierarchical package tree building with single-child middle compaction and
+   * multi-mode sorting via the Rust native engine ('D2CT' wire format).
+   * Returns a list of [PackageGroup] trees, or null if the native engine is unavailable.
+   */
+  fun buildPackageTreeFast(
+    classes: List<DexClassInfo>,
+    selectedMethodIds: Set<String>,
+    sortOrder: ClassSortOrder,
+    defaultPackageLabel: String,
+    compactMiddlePackages: Boolean = true,
+    dexBytes: ByteArray? = null,
+    dexHandle: Long = 0L,
+  ): List<PackageGroup>? {
+    if (!isAvailable || classes.isEmpty()) return null
+
+    val sortOrderInt = when (sortOrder) {
+      ClassSortOrder.NAME_ASC -> 0
+      ClassSortOrder.NAME_DESC -> 1
+      ClassSortOrder.BYTECODE_DESC -> 2
+      ClassSortOrder.SELECTED_FIRST -> 3
+      ClassSortOrder.DEX_ORDER -> 4
+    }
+
+    return try {
+      val treeBytes: ByteArray? = when {
+        dexHandle != 0L -> {
+          val activeIndices = classes.map { it.classIndex }.toIntArray()
+          val selectedCounts = if (selectedMethodIds.isNotEmpty()) {
+            val maxIdx = classes.maxOfOrNull { it.classIndex } ?: 0
+            IntArray(maxIdx + 1).apply {
+              for (cls in classes) {
+                var c = 0
+                for (m in cls.allMethods) {
+                  if (m.id in selectedMethodIds) c++
+                }
+                this[cls.classIndex] = c
+              }
+            }
+          } else null
+          nativeBuildPackageTree(
+            handle = dexHandle,
+            sortOrder = sortOrderInt,
+            defaultPackageLabel = defaultPackageLabel,
+            compactMiddlePackages = compactMiddlePackages,
+            activeIndices = activeIndices,
+            selectedCounts = selectedCounts,
+          )
+        }
+        dexBytes != null && dexBytes.isNotEmpty() -> {
+          val activeIndices = classes.map { it.classIndex }.toIntArray()
+          val selectedCounts = if (selectedMethodIds.isNotEmpty()) {
+            val maxIdx = classes.maxOfOrNull { it.classIndex } ?: 0
+            IntArray(maxIdx + 1).apply {
+              for (cls in classes) {
+                var c = 0
+                for (m in cls.allMethods) {
+                  if (m.id in selectedMethodIds) c++
+                }
+                this[cls.classIndex] = c
+              }
+            }
+          } else null
+          nativeBuildPackageTreeFromDexBytes(
+            dexBytes = dexBytes,
+            sortOrder = sortOrderInt,
+            defaultPackageLabel = defaultPackageLabel,
+            compactMiddlePackages = compactMiddlePackages,
+            activeIndices = activeIndices,
+            selectedCounts = selectedCounts,
+          )
+        }
+        else -> {
+          val meta = D2ctBinaryDecoder.packClassMetadata(classes, selectedMethodIds)
+          nativeBuildPackageTreeFromMeta(
+            metaBytes = meta,
+            sortOrder = sortOrderInt,
+            defaultPackageLabel = defaultPackageLabel,
+            compactMiddlePackages = compactMiddlePackages,
+          )
+        }
+      }
+
+      if (treeBytes != null && treeBytes.size >= 32) {
+        D2ctBinaryDecoder.decodeTree(treeBytes, classes)
+      } else {
+        null
+      }
+    } catch (e: Throwable) {
+      safeLog(TAG, "Native package tree generation failed, falling back to Kotlin: ${e.message}", e)
+      null
     }
   }
 

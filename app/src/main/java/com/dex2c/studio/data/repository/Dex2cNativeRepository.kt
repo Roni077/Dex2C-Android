@@ -2,6 +2,8 @@ package com.dex2c.studio.data.repository
 
 import com.dex2c.studio.dex.DexClassInfo
 import com.dex2c.studio.nativeengine.DexNativeEngine
+import com.dex2c.studio.ui.ClassSortOrder
+import com.dex2c.studio.ui.screens.PackageGroup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -23,6 +25,26 @@ class Dex2cNativeRepository {
     sourceEntryName: String = "classes.dex",
   ): List<DexClassInfo>? = withContext(Dispatchers.IO) {
     DexNativeEngine.parseClassesFast(dexBytes, sourceEntryName)
+  }
+
+  suspend fun buildPackageTree(
+    classes: List<DexClassInfo>,
+    selectedMethodIds: Set<String>,
+    sortOrder: ClassSortOrder,
+    defaultPackageLabel: String,
+    compactMiddlePackages: Boolean = true,
+    dexBytes: ByteArray? = null,
+    dexHandle: Long = 0L,
+  ): List<PackageGroup>? = withContext(Dispatchers.IO) {
+    DexNativeEngine.buildPackageTreeFast(
+      classes = classes,
+      selectedMethodIds = selectedMethodIds,
+      sortOrder = sortOrder,
+      defaultPackageLabel = defaultPackageLabel,
+      compactMiddlePackages = compactMiddlePackages,
+      dexBytes = dexBytes,
+      dexHandle = dexHandle,
+    )
   }
 
   suspend fun evaluateFilterRules(

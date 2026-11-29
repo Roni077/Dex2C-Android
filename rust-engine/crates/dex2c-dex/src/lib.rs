@@ -6,6 +6,7 @@ pub mod filter;
 pub mod instruction;
 pub mod parser;
 pub mod patcher;
+pub mod tree;
 pub mod verifier;
 
 pub use cfg::{BasicBlock, BlockTerminatorKind, CfgEdge, EdgeKind, MethodCfg};
@@ -17,6 +18,11 @@ pub use parser::{
     DexMethodMeta,
 };
 pub use patcher::{patch_dex_methods_native, resign_dex_header, ACC_NATIVE};
+pub use tree::{
+    build_nested_package_tree, build_tree_from_dex_file, pack_package_tree,
+    parse_class_meta_buffer, parse_package_and_simple_name, sort_class_indices,
+    sort_package_groups, ClassSortOrder, ClassTreeInput, PackageTreeNode,
+};
 pub use verifier::{
     verify_dex_class, verify_dex_class_json, verify_dex_method, verify_dex_method_json,
     MethodVerificationIssue, MethodVerificationReport, RegType,
