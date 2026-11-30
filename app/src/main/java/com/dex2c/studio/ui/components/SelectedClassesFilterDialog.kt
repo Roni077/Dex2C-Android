@@ -69,6 +69,7 @@ fun SelectedClassesFilterDialog(
   onDismiss: () -> Unit,
   onConfirmSync: (isExclude: Boolean, replaceExisting: Boolean) -> Unit,
   modifier: Modifier = Modifier,
+  allDexClasses: List<DexClassInfo>? = null,
 ) {
   if (!visible) return
 
@@ -76,12 +77,13 @@ fun SelectedClassesFilterDialog(
   var replaceExisting by remember { mutableStateOf(true) }
 
   val generatedRules =
-    remember(selectedClasses, selectedMethodIds, allowInit, isExclude) {
+    remember(selectedClasses, selectedMethodIds, allowInit, isExclude, allDexClasses) {
       FilterRuleEngine.generateWildcardRulesFromSelection(
         classes = selectedClasses,
         selectedMethodIds = selectedMethodIds,
         allowInit = allowInit,
         isBlacklist = isExclude,
+        allDexClasses = allDexClasses,
       )
     }
 

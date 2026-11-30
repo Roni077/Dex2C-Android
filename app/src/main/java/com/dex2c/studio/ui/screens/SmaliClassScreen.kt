@@ -28,6 +28,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -38,8 +42,12 @@ import androidx.compose.ui.unit.dp
 import com.dex2c.studio.R
 import com.dex2c.studio.data.EditorEngineType
 import com.dex2c.studio.data.SmaliSyntaxTheme
+import com.dex2c.studio.dex.DexClassInfo
+import com.dex2c.studio.dex.DexEncodedMethod
 import com.dex2c.studio.dex.formatAccessFlags
 import com.dex2c.studio.ui.SmaliClassUiState
+import com.dex2c.studio.ui.components.ClassMethodsSelectorSheet
+import com.dex2c.studio.ui.components.ClassSelectionHeader
 import com.dex2c.studio.ui.components.SmaliRustEditor
 import com.dex2c.studio.ui.components.SmaliSoraEditor
 import com.dex2c.studio.ui.components.TagPill
@@ -47,8 +55,7 @@ import com.dex2c.studio.ui.theme.JetBrainsMonoFontFamily
 import com.dex2c.studio.ui.theme.LocalEditorSettings
 
 /**
- * Clean, minimal Smali Class Code Viewer.
- * Keeps only essential class viewing functionality with zero clutter.
+ * Clean, minimal Smali Class Code Viewer with seamless class and method selection for transpilation.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,12 +65,59 @@ fun SmaliClassScreen(
   modifier: Modifier = Modifier,
   smaliSyntaxTheme: SmaliSyntaxTheme? = null,
   dexEditingEnabled: Boolean = false,
+  selectedMethodIds: Set<String> = emptySet(),
+  allowInit: Boolean = false,
+  skipSynthetic: Boolean = true,
+  onToggleClassSelection: (DexClassInfo) -> Unit = {},
+  onToggleMethodSelection: (String) -> Unit = {},
+  onSelectAllMethodsInClass: ((DexClassInfo) -> Unit)? = null,
+  onDeselectAllMethodsInClass: ((DexClassInfo) -> Unit)? = null,
+  onInvertClassMethodSelection: ((DexClassInfo) -> Unit)? = null,
+  onInspectMethod: ((DexClassInfo, DexEncodedMethod) -> Unit)? = null,
 ) {
   BackHandler(onBack = onBack)
 
   val editorSettings = LocalEditorSettings.current
   val activeSyntaxTheme = smaliSyntaxTheme ?: editorSettings.smaliSyntaxTheme
   val readyState = state as? SmaliClassUiState.Ready
+
+  var showMethodsSheet by remember(state.dexClass) { mutableStateOf(false) }
+  var focusedLineIndex by remember(state.dexClass) { mutableStateOf<Int?>(null) }
+
+  val triggerSelectAll: () -> Unit = {
+    val dexClass = state.dexClass
+    if (onSelectAllMethodsInClass != null) {
+      onSelectAllMethodsInClass(dexClass)
+    } else {
+      val methods =
+        dexClass.allMethods
+          .filter { it.isSelectableForTranspilation(allowInit, skipSynthetic) }
+          .ifEmpty { dexClass.allMethods }
+      methods.forEach { if (it.id !in selectedMethodIds) onToggleMethodSelection(it.id) }
+    }
+  }
+
+  val triggerDeselectAll: () -> Unit = {
+    val dexClass = state.dexClass
+    if (onDeselectAllMethodsInClass != null) {
+      onDeselectAllMethodsInClass(dexClass)
+    } else {
+      dexClass.allMethods.forEach { if (it.id in selectedMethodIds) onToggleMethodSelection(it.id) }
+    }
+  }
+
+  val triggerInvertSelection: () -> Unit = {
+    val dexClass = state.dexClass
+    if (onInvertClassMethodSelection != null) {
+      onInvertClassMethodSelection(dexClass)
+    } else {
+      val methods =
+        dexClass.allMethods
+          .filter { it.isSelectableForTranspilation(allowInit, skipSynthetic) }
+          .ifEmpty { dexClass.allMethods }
+      methods.forEach { onToggleMethodSelection(it.id) }
+    }
+  }
 
   Column(modifier = modifier.fillMaxSize()) {
     TopAppBar(
@@ -122,6 +176,19 @@ fun SmaliClassScreen(
         TagPill(text = "${readyState.fieldCount} fields")
         TagPill(text = "${readyState.lines.size} lines")
       }
+
+      ClassSelectionHeader(
+        dexClass = readyState.dexClass,
+        selectedMethodIds = selectedMethodIds,
+        onToggleSelectClass = { onToggleClassSelection(readyState.dexClass) },
+        onSelectAllMethods = triggerSelectAll,
+        onDeselectAllMethods = triggerDeselectAll,
+        onInvertMethodSelection = triggerInvertSelection,
+        onOpenMethodsSheet = { showMethodsSheet = true },
+        allowInit = allowInit,
+        skipSynthetic = skipSynthetic,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+      )
     }
 
     Spacer(Modifier.height(4.dp))
@@ -182,7 +249,7 @@ fun SmaliClassScreen(
               SmaliRustEditor(
                 text = state.smaliText,
                 isReadOnly = !dexEditingEnabled,
-                activeLineIndex = null,
+                activeLineIndex = focusedLineIndex,
                 onLineClick = {},
                 onLabelJump = {},
                 syntaxTheme = activeSyntaxTheme,
@@ -195,7 +262,7 @@ fun SmaliClassScreen(
               SmaliSoraEditor(
                 text = state.smaliText,
                 isReadOnly = !dexEditingEnabled,
-                activeLineIndex = null,
+                activeLineIndex = focusedLineIndex,
                 onLineClick = {},
                 onLabelJump = {},
                 syntaxTheme = activeSyntaxTheme,
@@ -208,6 +275,24 @@ fun SmaliClassScreen(
           }
         }
       }
+    }
+
+    if (showMethodsSheet && readyState != null) {
+      ClassMethodsSelectorSheet(
+        dexClass = readyState.dexClass,
+        methodSpans = readyState.methodSpans,
+        selectedMethodIds = selectedMethodIds,
+        onToggleMethodSelection = onToggleMethodSelection,
+        onSelectAllMethods = triggerSelectAll,
+        onDeselectAllMethods = triggerDeselectAll,
+        onInvertMethodSelection = triggerInvertSelection,
+        onJumpToSpan = { span -> focusedLineIndex = span.startLineIndex },
+        onInspectMethodC = { method ->
+          showMethodsSheet = false
+          onInspectMethod?.invoke(readyState.dexClass, method)
+        },
+        onDismiss = { showMethodsSheet = false },
+      )
     }
   }
 }

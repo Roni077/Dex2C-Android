@@ -1176,7 +1176,14 @@ class Dex2cViewModel @JvmOverloads constructor(
     val scope = _filterState.value.methodScopeFilter
     val scopedIds = dexClass.allMethods.filter { matchesMethodScope(it, scope) }.map { it.id }.toSet()
     val targetIds = selectableClassMethods(dexClass).map { it.id }.toSet()
-    if (targetIds.isEmpty()) return
+    if (targetIds.isEmpty()) {
+      if (dexClass.allMethods.isEmpty()) {
+        _statusBanner.value = "Class ${dexClass.simpleName} has no methods to transpile."
+      } else {
+        _statusBanner.value = "Class ${dexClass.simpleName} has no methods matching current scope/eligibility filters."
+      }
+      return
+    }
     _selectedMethodIds.update { current ->
       val allSelected = targetIds.all { it in current }
       if (allSelected) current - scopedIds else current + targetIds
@@ -1975,6 +1982,7 @@ class Dex2cViewModel @JvmOverloads constructor(
         selectedMethodIds = selectedIds,
         allowInit = _config.value.allowInit,
         isBlacklist = isExclude,
+        allDexClasses = ready.mergedClasses,
       )
     if (generatedRules.isEmpty()) return
 

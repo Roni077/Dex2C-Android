@@ -273,25 +273,39 @@ object FilterRuleEngine {
     selectedMethodIds: Set<String>,
     allowInit: Boolean = false,
     isBlacklist: Boolean = false,
+    allDexClasses: List<DexClassInfo>? = null,
   ): List<StructuredFilterRule> {
     if (selectedMethodIds.isEmpty() || classes.isEmpty()) return emptyList()
 
     val rules = mutableListOf<StructuredFilterRule>()
     val byPackage = classes.groupBy { it.packageName }
+    val fullPackageClasses = allDexClasses?.groupBy { it.packageName }
 
     for ((pkgDot, pkgClasses) in byPackage) {
       val slashPkg = if (pkgDot == "(default)" || pkgDot.isBlank()) "" else pkgDot.replace('.', '/')
+      val totalClassesInPkg = fullPackageClasses?.get(pkgDot) ?: pkgClasses
+      val totalEligibleIds =
+        totalClassesInPkg.flatMap { cls ->
+          cls.allMethods.filter { it.hasBytecode && (allowInit || !it.isInitConstructor) }.map { it.id }
+        }
       val pkgEligibleIds =
         pkgClasses.flatMap { cls ->
           cls.allMethods.filter { it.hasBytecode && (allowInit || !it.isInitConstructor) }.map { it.id }
         }
       if (pkgEligibleIds.isEmpty()) continue
 
-      val selectedInPkg = pkgEligibleIds.count { it in selectedMethodIds }
+      val selectedInPkg = totalEligibleIds.count { it in selectedMethodIds }
       if (selectedInPkg == 0) continue
 
-      // If all classes in a non-default package with >=2 classes are completely selected, emit package wildcard
-      if (slashPkg.isNotEmpty() && pkgClasses.size >= 2 && selectedInPkg == pkgEligibleIds.size) {
+      // Only emit package wildcard if ALL classes in the package from the DEX are selected, and there are >=2 classes
+      val isEntirePackageSelected =
+        slashPkg.isNotEmpty() &&
+          totalClassesInPkg.size >= 2 &&
+          totalEligibleIds.isNotEmpty() &&
+          selectedInPkg == totalEligibleIds.size &&
+          pkgClasses.size == totalClassesInPkg.size
+
+      if (isEntirePackageSelected) {
         rules +=
           StructuredFilterRule(
             packageName = slashPkg,

@@ -934,6 +934,7 @@ fun Dex2cApp(
                 }
               }
               if (currentSmali != null) {
+                val selectedMethodIds by viewModel.selectedMethodIds.collectAsStateWithLifecycle()
                 SmaliClassScreen(
                   state = currentSmali,
                   onBack = {
@@ -942,6 +943,18 @@ fun Dex2cApp(
                   },
                   smaliSyntaxTheme = appSettings.smaliSyntaxTheme,
                   dexEditingEnabled = BuildConfig.ENABLE_DEX_EDITING,
+                  selectedMethodIds = selectedMethodIds,
+                  allowInit = config.allowInit,
+                  skipSynthetic = config.skipSynthetic,
+                  onToggleClassSelection = { viewModel.toggleClassSelection(it) },
+                  onToggleMethodSelection = { viewModel.toggleMethodSelection(it) },
+                  onSelectAllMethodsInClass = { viewModel.selectAllMethodsInClass(it) },
+                  onDeselectAllMethodsInClass = { viewModel.deselectAllMethodsInClass(it) },
+                  onInvertClassMethodSelection = { viewModel.invertClassMethodSelection(it) },
+                  onInspectMethod = { cls, m ->
+                    viewModel.inspectMethod(cls, m)
+                    navController.navigate(ROUTE_METHOD_DETAIL)
+                  },
                 )
               }
             }

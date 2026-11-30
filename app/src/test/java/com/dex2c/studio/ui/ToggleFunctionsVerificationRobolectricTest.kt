@@ -30,6 +30,8 @@ import com.dex2c.studio.dex.DexMethodRef
 import com.dex2c.studio.dex.DexParsedFile
 import com.dex2c.studio.dex.DexProto
 import com.dex2c.studio.dex.OpCategory
+import com.dex2c.studio.transpiler.FilterRuleEngine
+import com.dex2c.studio.transpiler.FilterRuleType
 import com.dex2c.studio.transpiler.LoaderMode
 import com.dex2c.studio.transpiler.OllvmConfig
 import com.dex2c.studio.transpiler.TranspilerConfig
@@ -41,6 +43,7 @@ import com.dex2c.studio.ui.screens.ClassesScreen
 import com.dex2c.studio.ui.screens.PackageGroup
 import com.dex2c.studio.ui.screens.PipelineConfigScreen
 import com.dex2c.studio.ui.screens.SettingsAppearanceSubScreen
+import com.dex2c.studio.ui.screens.SmaliClassScreen
 import com.dex2c.studio.ui.theme.Dex2cTheme
 import com.dex2c.studio.ui.theme.EditorDisplaySettings
 import com.dex2c.studio.ui.theme.LocalEditorSettings
@@ -515,5 +518,105 @@ class ToggleFunctionsVerificationRobolectricTest {
     assertEquals("false", inputs["align_16kb"])
     assertEquals("", inputs["custom_loader"])
     assertEquals("false", inputs["force_custom_loader"])
+  }
+
+  @Test
+  fun classesScreen_selectModeToggleEnablesCheckboxes() {
+    val worker = buildClassWithSynthetics()
+    val readyState = buildReadyState(worker)
+
+    composeTestRule.setContent {
+      Dex2cTheme {
+        ClassesScreen(
+          loadState = readyState,
+          classes = listOf(worker),
+          filterState = ClassFilterState(searchQuery = "Worker"),
+          selectedMethodIds = emptySet(),
+          allowInit = false,
+        )
+      }
+    }
+
+    // Toggle select mode button exists and can be clicked
+    val toggleBtn = composeTestRule.onNodeWithTag("toggle_select_mode_btn")
+    toggleBtn.assertIsDisplayed()
+    toggleBtn.performClick()
+
+    // Class checkbox is now displayed and can be verified
+    composeTestRule.onNodeWithTag("class_checkbox_0").assertIsDisplayed()
+  }
+
+  @Test
+  fun singleClassSelection_generatesClassSpecificRuleInsteadOfPackageWildcard() {
+    val worker1 = buildClassWithSynthetics()
+    val worker2 =
+      DexClassInfo(
+        classIndex = 1,
+        descriptor = "Lcom/example/app/Helper;",
+        fullName = "com.example.app.Helper",
+        simpleName = "Helper",
+        packageName = "com.example.app",
+        superclass = "Ljava/lang/Object;",
+        interfaces = emptyList(),
+        sourceFile = "Helper.kt",
+        accessFlags = 0x0001,
+        directMethods = emptyList(),
+        virtualMethods = listOf(buildMethod("Lcom/example/app/Helper;", "helpMe", 0)),
+        instanceFields = emptyList(),
+        staticFields = emptyList(),
+      )
+
+    val allClasses = listOf(worker1, worker2)
+    val selectedMethodIds = worker1.allMethods.filter { it.hasBytecode && !it.isInitConstructor }.map { it.id }.toSet()
+
+    // Selected all eligible methods of worker1 only (not worker2)
+    val rules =
+      FilterRuleEngine.generateWildcardRulesFromSelection(
+        classes = listOf(worker1),
+        selectedMethodIds = selectedMethodIds,
+        allowInit = false,
+        isBlacklist = false,
+        allDexClasses = allClasses,
+      )
+
+    assertEquals(1, rules.size)
+    assertEquals(FilterRuleType.ALL_CLASS_METHODS, rules[0].ruleType)
+    assertEquals("Worker", rules[0].className)
+    assertEquals("com/example/app/Worker;.*", rules[0].toFilterLine())
+  }
+
+  @Test
+  fun smaliClassScreen_classSelectionHeaderTogglesClassAndMethods() {
+    val worker = buildClassWithSynthetics()
+    val readySmaliState =
+      SmaliClassUiState.Ready(
+        dexClass = worker,
+        lines = listOf(".class public Lcom/example/app/Worker;", ".method public executeTask()V", ".end method"),
+        lineCount = 3,
+        methodCount = worker.allMethods.size,
+        fieldCount = 0,
+        durationMs = 2L,
+      )
+
+    var toggledClass: DexClassInfo? = null
+
+    composeTestRule.setContent {
+      Dex2cTheme {
+        SmaliClassScreen(
+          state = readySmaliState,
+          onBack = {},
+          selectedMethodIds = emptySet(),
+          onToggleClassSelection = { toggledClass = it },
+        )
+      }
+    }
+
+    // Verify ClassSelectionHeader is displayed in SmaliClassScreen
+    composeTestRule.onNodeWithTag("class_selection_header").assertIsDisplayed()
+    val checkbox = composeTestRule.onNodeWithTag("class_selection_checkbox")
+    checkbox.assertIsDisplayed()
+    checkbox.performClick()
+
+    assertEquals(worker, toggledClass)
   }
 }

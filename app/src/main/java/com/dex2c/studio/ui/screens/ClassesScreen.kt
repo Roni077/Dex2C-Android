@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -45,9 +47,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -460,7 +464,8 @@ fun ClassesScreen(
   }
 
   val defaultPackageLabel = stringResource(R.string.label_default_package)
-  val activeDexBytes = (loadState as? DexLoadState.Ready)?.parsedDex?.rawBytes
+  val isMultiDex = ((loadState as? DexLoadState.Ready)?.loadedDexes?.size ?: 1) > 1
+  val activeDexBytes = if (isMultiDex) null else (loadState as? DexLoadState.Ready)?.parsedDex?.rawBytes
   val structuralPackageGroups =
     remember(classes, filterState.sortOrder, defaultPackageLabel, compactMiddlePackages, activeDexBytes) {
       buildNestedPackageTree(
@@ -604,11 +609,16 @@ fun ClassesScreen(
 
     val explorerMainContent: @Composable () -> Unit = {
       Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-        // Search Field
-        OutlinedTextField(
+        // Search Field & Select Mode Toggle
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          OutlinedTextField(
             value = filterState.searchQuery,
             onValueChange = onSearchChange,
-            modifier = Modifier.fillMaxWidth().testTag("class_search_input"),
+            modifier = Modifier.weight(1f).testTag("class_search_input"),
             placeholder = {
               Text(
                 text = stringResource(R.string.label_search_classes),
@@ -633,6 +643,30 @@ fun ClassesScreen(
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
           )
+
+          FilledTonalIconButton(
+            onClick = { showSelectionCheckboxes = !showSelectionCheckboxes },
+            colors =
+              if (showSelectionCheckboxes) {
+                IconButtonDefaults.filledTonalIconButtonColors(
+                  containerColor = MaterialTheme.colorScheme.primary,
+                  contentColor = MaterialTheme.colorScheme.onPrimary,
+                )
+              } else {
+                IconButtonDefaults.filledTonalIconButtonColors(
+                  containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                  contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              },
+            modifier = Modifier.size(48.dp).testTag("toggle_select_mode_btn"),
+          ) {
+            Icon(
+              imageVector = if (showSelectionCheckboxes) Icons.Rounded.CheckCircle else Icons.Rounded.Check,
+              contentDescription = if (showSelectionCheckboxes) "Exit Select Mode" else "Enter Select Mode",
+              modifier = Modifier.size(22.dp),
+            )
+          }
+        }
 
           Spacer(Modifier.height(6.dp))
 
@@ -872,6 +906,9 @@ fun ClassesScreen(
             }
             showSelectionCheckboxes = false
           },
+          onSelectAll = { onSelectAllClasses?.invoke(classes) },
+          onDeselectAll = { onDeselectAllClasses?.invoke(null) },
+          onInvertSelection = { onInvertClassSelection?.invoke(classes) },
           onDone = { showSelectionCheckboxes = false },
         )
       }
@@ -894,6 +931,7 @@ fun ClassesScreen(
             onTogglePackageSelection(emptyList())
           }
         },
+        allDexClasses = selectionSourceClasses,
       )
     }
   }
