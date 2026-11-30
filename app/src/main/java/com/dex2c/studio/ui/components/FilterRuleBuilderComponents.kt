@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FilterAlt
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AssistChip
@@ -73,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import com.dex2c.studio.R
 import com.dex2c.studio.transpiler.APP_PACKAGE_PRESETS
 import com.dex2c.studio.transpiler.COMMON_ANDROID_METHODS
+import com.dex2c.studio.transpiler.DEFAULT_FILTER_RULES
 import com.dex2c.studio.transpiler.FRAMEWORK_BLACKLIST_PRESETS
 import com.dex2c.studio.transpiler.FilterMatchSummary
 import com.dex2c.studio.transpiler.FilterRuleEngine
@@ -95,7 +97,7 @@ fun InteractiveFilterRuleBuilderPanel(
   filterMatchSummary: FilterMatchSummary?,
   selectedMethodCount: Int,
   onUpdateConfig: ((TranspilerConfig) -> TranspilerConfig) -> Unit,
-  onSyncSelectionToWildcardRules: (isBlacklist: Boolean) -> Unit = {},
+  onSyncSelectionToWildcardRules: (isBlacklist: Boolean, replaceExisting: Boolean) -> Unit = { _, _ -> },
   onApplyFilterRules: () -> Unit,
   modifier: Modifier = Modifier,
   fillAvailableHeight: Boolean = false,
@@ -238,17 +240,17 @@ fun InteractiveFilterRuleBuilderPanel(
 
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       if (onImportFilterTxt != null) {
         OutlinedButton(
           onClick = onImportFilterTxt,
           shape = RoundedCornerShape(20.dp),
-          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
           modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("import_filter_txt_button"),
         ) {
           Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
-          Spacer(Modifier.width(6.dp))
+          Spacer(Modifier.width(4.dp))
           Text(
             text = stringResource(R.string.config_import_filter),
             maxLines = 1,
@@ -257,11 +259,21 @@ fun InteractiveFilterRuleBuilderPanel(
           )
         }
       }
+      OutlinedButton(
+        onClick = { onUpdateConfig { it.copy(filterRulesText = DEFAULT_FILTER_RULES) } },
+        shape = RoundedCornerShape(20.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+        modifier = Modifier.minimumInteractiveComponentSize().testTag("clear_filter_rules_button"),
+      ) {
+        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
+        Text("Clear", maxLines = 1)
+      }
       Button(
         onClick = onApplyFilterRules,
         enabled = hasLoadedDex,
         shape = RoundedCornerShape(20.dp),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("apply_filter_rules_button"),
       ) {
         Text(

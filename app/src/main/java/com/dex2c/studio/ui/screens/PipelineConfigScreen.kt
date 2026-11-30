@@ -120,7 +120,7 @@ fun PipelineConfigScreen(
   onApplyFilterRules: () -> Unit,
   modifier: Modifier = Modifier,
   selectedMethodCount: Int = 0,
-  onSyncSelectionToWildcardRules: (isBlacklist: Boolean) -> Unit = {},
+  onSyncSelectionToWildcardRules: (isBlacklist: Boolean, replaceExisting: Boolean) -> Unit = { _, _ -> },
   targetPackageName: String? = null,
 ) {
   var activeCategory by rememberSaveable { mutableStateOf(PipelineCategory.LOADER) }
@@ -890,7 +890,7 @@ private fun FilterRulesCard(
   onApplyFilterRules: () -> Unit,
   fillAvailableHeight: Boolean,
   selectedMethodCount: Int,
-  onSyncSelectionToWildcardRules: (isBlacklist: Boolean) -> Unit,
+  onSyncSelectionToWildcardRules: (isBlacklist: Boolean, replaceExisting: Boolean) -> Unit,
   targetPackageName: String? = null,
   modifier: Modifier = Modifier,
 ) {

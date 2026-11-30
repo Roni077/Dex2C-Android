@@ -77,18 +77,18 @@ fun TelegramPromoDialog(
         modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
-        // Telegram Branding Squircle Icon
+        // Telegram Branding Squircle Icon in Material You container
         Surface(
           modifier = Modifier.size(68.dp),
           shape = RoundedCornerShape(24.dp),
-          color = TelegramBrandColor,
-          shadowElevation = 8.dp,
+          color = MaterialTheme.colorScheme.primaryContainer,
+          tonalElevation = 6.dp,
         ) {
           Box(contentAlignment = Alignment.Center) {
             Icon(
               painter = painterResource(R.drawable.ic_telegram),
               contentDescription = "Telegram Logo",
-              tint = Color.White,
+              tint = MaterialTheme.colorScheme.onPrimaryContainer,
               modifier = Modifier.size(36.dp),
             )
           }
@@ -160,8 +160,8 @@ fun TelegramPromoDialog(
           shape = RoundedCornerShape(16.dp),
           colors =
             ButtonDefaults.buttonColors(
-              containerColor = TelegramBrandColor,
-              contentColor = Color.White,
+              containerColor = MaterialTheme.colorScheme.primary,
+              contentColor = MaterialTheme.colorScheme.onPrimary,
             ),
         ) {
           Icon(
@@ -193,15 +193,15 @@ private fun PromoBenefitRow(
   ) {
     Surface(
       shape = CircleShape,
-      color = TelegramBrandColor.copy(alpha = 0.12f),
-      modifier = Modifier.size(24.dp),
+      color = MaterialTheme.colorScheme.secondaryContainer,
+      modifier = Modifier.size(26.dp),
     ) {
       Box(contentAlignment = Alignment.Center) {
         Icon(
           imageVector = icon,
           contentDescription = null,
-          tint = TelegramBrandColor,
-          modifier = Modifier.size(14.dp),
+          tint = MaterialTheme.colorScheme.onSecondaryContainer,
+          modifier = Modifier.size(15.dp),
         )
       }
     }

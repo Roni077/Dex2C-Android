@@ -1,7 +1,6 @@
 package com.dex2c.studio.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,12 +12,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Button
@@ -39,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -56,30 +58,18 @@ fun WorkflowLogDialog(
   state: WorkflowLogViewerState,
   onDismiss: () -> Unit,
   onCopyLog: (String) -> Unit,
+  onOpenBrowserUrl: ((String) -> Unit)? = null,
 ) {
   var filterQuery by remember { mutableStateOf("") }
-  val vertScroll = rememberScrollState()
-  val horizScroll = rememberScrollState()
+  val listState = rememberLazyListState()
 
-  val totalLineCount = remember(state.logText) {
-    if (state.logText.isBlank()) 0 else state.logText.lineSequence().count()
+  val rawLines = remember(state.logText) {
+    if (state.logText.isBlank()) emptyList() else state.logText.lines()
   }
 
-  val displayLines = remember(state.logText, filterQuery) {
-    if (filterQuery.isBlank()) {
-      state.logText
-    } else {
-      state.logText
-        .lineSequence()
-        .filter { it.contains(filterQuery, ignoreCase = true) }
-        .joinToString("\n")
-    }
-  }
-
-  val filteredLineCount = remember(displayLines, filterQuery) {
-    if (filterQuery.isBlank()) totalLineCount
-    else if (displayLines.isBlank()) 0
-    else displayLines.lineSequence().count()
+  val displayLines = remember(rawLines, filterQuery) {
+    if (filterQuery.isBlank()) rawLines
+    else rawLines.filter { it.contains(filterQuery, ignoreCase = true) }
   }
 
   Dialog(
@@ -133,9 +123,9 @@ fun WorkflowLogDialog(
                 fontWeight = FontWeight.Bold,
               )
               val lineInfo = if (filterQuery.isNotBlank()) {
-                "Matching $filteredLineCount / $totalLineCount lines"
-              } else if (totalLineCount > 0) {
-                "$totalLineCount lines"
+                "Matching ${displayLines.size} / ${rawLines.size} lines"
+              } else if (rawLines.isNotEmpty()) {
+                "${rawLines.size} lines"
               } else ""
               val subText = buildString {
                 append("Run ID: ${state.runId}")
@@ -226,10 +216,21 @@ fun WorkflowLogDialog(
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.error,
                 )
+                if (state.webUrl != null && onOpenBrowserUrl != null) {
+                  Spacer(Modifier.height(14.dp))
+                  Button(
+                    onClick = { onOpenBrowserUrl(state.webUrl) },
+                    shape = RoundedCornerShape(16.dp),
+                  ) {
+                    Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Open Live Logs in Browser")
+                  }
+                }
               }
             }
 
-            displayLines.isBlank() -> {
+            displayLines.isEmpty() -> {
               Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
@@ -249,18 +250,40 @@ fun WorkflowLogDialog(
                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
               ) {
-                Box(
+                LazyColumn(
+                  state = listState,
                   modifier = Modifier
                     .fillMaxSize()
-                    .padding(12.dp)
-                    .verticalScroll(vertScroll)
-                    .horizontalScroll(horizScroll)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
-                  Text(
-                    text = displayLines,
-                    style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.codeSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                  )
+                  itemsIndexed(displayLines) { _, line ->
+                    val trimmed = line.trim()
+                    val isError = trimmed.contains("error:", ignoreCase = true) ||
+                      trimmed.contains("[ERROR]", ignoreCase = true) ||
+                      trimmed.contains("fatal:", ignoreCase = true)
+                    val isWarning = !isError && (
+                      trimmed.contains("warning:", ignoreCase = true) ||
+                      trimmed.contains("[WARNING]", ignoreCase = true) ||
+                      trimmed.contains("[WARN]", ignoreCase = true)
+                    )
+                    val isHeading = !isError && !isWarning && (
+                      trimmed.startsWith("##[") || trimmed.startsWith("=== ") || trimmed.startsWith("Step:")
+                    )
+
+                    val textColor = when {
+                      isError -> MaterialTheme.colorScheme.error
+                      isWarning -> Color(0xFFF59E0B)
+                      isHeading -> MaterialTheme.colorScheme.primary
+                      else -> MaterialTheme.colorScheme.onSurface
+                    }
+
+                    Text(
+                      text = line,
+                      style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.codeSmall,
+                      color = textColor,
+                      fontWeight = if (isHeading || isError) FontWeight.Bold else FontWeight.Normal,
+                    )
+                  }
                 }
               }
             }
@@ -275,6 +298,17 @@ fun WorkflowLogDialog(
           horizontalArrangement = Arrangement.End,
           verticalAlignment = Alignment.CenterVertically,
         ) {
+          if (state.webUrl != null && onOpenBrowserUrl != null) {
+            OutlinedButton(
+              onClick = { onOpenBrowserUrl(state.webUrl) },
+              shape = RoundedCornerShape(16.dp),
+            ) {
+              Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(6.dp))
+              Text("Browser")
+            }
+            Spacer(Modifier.width(8.dp))
+          }
           if (state.logText.isNotBlank()) {
             OutlinedButton(
               onClick = { onCopyLog(state.logText) },

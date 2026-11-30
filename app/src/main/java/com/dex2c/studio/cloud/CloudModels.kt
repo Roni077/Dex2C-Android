@@ -205,6 +205,7 @@ data class WorkflowLogViewerState(
   val logText: String = "",
   val isLoading: Boolean = false,
   val error: String? = null,
+  val webUrl: String? = null,
 )
 
 data class CloudDownloadedApk(

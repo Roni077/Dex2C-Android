@@ -388,6 +388,12 @@ class Dex2cViewModel @JvmOverloads constructor(
   private val _cloudApkChoice = MutableStateFlow<CloudApkChoice?>(null)
   val cloudApkChoice: StateFlow<CloudApkChoice?> = _cloudApkChoice.asStateFlow()
 
+  private val _downloadedApks = MutableStateFlow<List<com.dex2c.studio.apk.DownloadedPatchedApkItem>>(emptyList())
+  val downloadedApks: StateFlow<List<com.dex2c.studio.apk.DownloadedPatchedApkItem>> = _downloadedApks.asStateFlow()
+
+  private val _isDownloadedApksSheetOpen = MutableStateFlow(false)
+  val isDownloadedApksSheetOpen: StateFlow<Boolean> = _isDownloadedApksSheetOpen.asStateFlow()
+
   private val _cloudApkUrl = MutableStateFlow("")
   val cloudApkUrl: StateFlow<String> = _cloudApkUrl.asStateFlow()
 
@@ -559,6 +565,14 @@ class Dex2cViewModel @JvmOverloads constructor(
   private var pendingConfigWrites = 0
 
   init {
+    viewModelScope.launch(Dispatchers.IO) {
+      com.dex2c.studio.apk.DownloadedApkManager.ensureDirectoryExists(getApplication())
+      refreshDownloadedApks()
+      if (!com.dex2c.studio.cloud.NetworkResilience.isNetworkAvailable(getApplication())) {
+        com.dex2c.studio.cloud.CloudBuildNotifier.notifyOfflineMode(getApplication(), _appSettings.value)
+        _statusBanner.value = "Offline Mode: No network connection detected. Cloud features disabled."
+      }
+    }
     viewModelScope.launch {
       appPrefs.settingsFlow.collect { savedApp ->
         if (pendingAppSettingsWrites == 0) {
@@ -1002,11 +1016,9 @@ class Dex2cViewModel @JvmOverloads constructor(
       try {
         val scoped = prefs.switchActiveApkPackage(packageName)
         pendingConfigWrites = (pendingConfigWrites - 1).coerceAtLeast(0)
-        if (pendingConfigWrites == 0 && _config.value != scoped) {
-          _config.value = scoped
-          refreshInspectionIfActive()
-          markBundleDirty()
-        }
+        _config.value = scoped
+        refreshInspectionIfActive()
+        markBundleDirty()
       } catch (t: Throwable) {
         pendingConfigWrites = (pendingConfigWrites - 1).coerceAtLeast(0)
         if (t is kotlinx.coroutines.CancellationException) throw t
@@ -1948,6 +1960,7 @@ class Dex2cViewModel @JvmOverloads constructor(
   fun syncSelectedClassesToFilter(
     classesToSync: List<DexClassInfo>? = null,
     isExclude: Boolean = false,
+    replaceExisting: Boolean = true,
   ) {
     val ready = _loadState.value as? DexLoadState.Ready ?: return
     val selectedIds = _selectedMethodIds.value
@@ -1967,15 +1980,16 @@ class Dex2cViewModel @JvmOverloads constructor(
 
     val newLines = generatedRules.map { it.toFilterLine() }
     updateConfig { current ->
-      current.copy(filterRulesText = FilterRuleEngine.mergeFilterLines(current.filterRulesText, newLines))
+      val baseRules = if (replaceExisting) com.dex2c.studio.transpiler.DEFAULT_FILTER_RULES else current.filterRulesText
+      current.copy(filterRulesText = FilterRuleEngine.mergeFilterLines(baseRules, newLines))
     }
     _selectedMethodIds.value = emptySet()
     markBundleDirty()
     _statusBanner.value = "Synced ${generatedRules.size} filter rule(s) to filter.txt."
   }
 
-  fun syncSelectionToWildcardRules(isBlacklist: Boolean = false) {
-    syncSelectedClassesToFilter(null, isBlacklist)
+  fun syncSelectionToWildcardRules(isBlacklist: Boolean = false, replaceExisting: Boolean = true) {
+    syncSelectedClassesToFilter(null, isBlacklist, replaceExisting)
   }
 
   fun updateConfig(transform: (TranspilerConfig) -> TranspilerConfig) {
@@ -2381,14 +2395,7 @@ class Dex2cViewModel @JvmOverloads constructor(
     val apkFile = File(context.applicationInfo.sourceDir)
     val appIcon = runCatching {
       val d = context.packageManager.getApplicationIcon(context.packageName)
-      if (d is BitmapDrawable) d.bitmap
-      else {
-        val b = Bitmap.createBitmap(d.intrinsicWidth.coerceAtLeast(1), d.intrinsicHeight.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-        val c = android.graphics.Canvas(b)
-        d.setBounds(0, 0, c.width, c.height)
-        d.draw(c)
-        b
-      }
+      com.dex2c.studio.apk.InstalledAppRepository.drawableToBitmap(d, 192)
     }.getOrNull()
     _cloudApkChoice.value =
       CloudApkChoice(
@@ -3385,12 +3392,18 @@ class Dex2cViewModel @JvmOverloads constructor(
           }
         _cloudRunState.value = prevState
         _pendingCloudApkSave.value = extracted
+        if (extracted.fileName.endsWith(".apk", ignoreCase = true)) {
+          runCatching {
+            com.dex2c.studio.apk.DownloadedApkManager.savePatchedApk(getApplication(), extracted.fileName, extracted.bytes)
+            refreshDownloadedApks()
+          }
+        }
         CloudBuildNotifier.notifyDownloadCompleted(
           context = getApplication(),
           fileName = extracted.fileName,
           isError = false,
           notificationsEnabled = _cloudSettings.value.notificationsEnabled,
-          bodyOverride = "Downloaded ${extracted.fileName} (${CloudTimeUtil.formatTransferBytes(extracted.bytes.size.toLong())}). Choose save location.",
+          bodyOverride = "Saved ${extracted.fileName} (${CloudTimeUtil.formatTransferBytes(extracted.bytes.size.toLong())}) to Downloads/Dex2cAndroid/.",
           appSettings = _appSettings.value,
         )
       } catch (t: Throwable) {
@@ -3417,11 +3430,16 @@ class Dex2cViewModel @JvmOverloads constructor(
     val cachedRun = _recentCloudRuns.value.firstOrNull { it.id == runId }
     val effectiveRunNumber = runNumber ?: cachedRun?.runNumber
     val effectiveConclusion = conclusion ?: cachedRun?.conclusion ?: cachedRun?.status
+    val webUrl =
+      if (settings.isRepoConfigured) {
+        "https://github.com/${settings.effectiveOwner}/${settings.repoName}/actions/runs/$runId"
+      } else null
     _workflowLogState.value = WorkflowLogViewerState(
       runId = runId,
       runNumber = effectiveRunNumber,
       conclusion = effectiveConclusion,
       isLoading = true,
+      webUrl = webUrl,
     )
     viewModelScope.launch {
       val logContent = withContext(Dispatchers.IO) {
@@ -3442,15 +3460,24 @@ class Dex2cViewModel @JvmOverloads constructor(
           conclusion = effectiveConclusion,
           logText = sanitized,
           isLoading = false,
+          webUrl = webUrl,
         )
       } else {
+        val isInProgress = effectiveConclusion?.equals("in_progress", ignoreCase = true) == true
+        val errorMsg =
+          if (isInProgress) {
+            "Run #${effectiveRunNumber ?: runId} is currently compiling. GitHub Actions live logs flush on step completion. Open live logs in browser or check back shortly."
+          } else {
+            "No build logs could be fetched for Run #${effectiveRunNumber ?: runId}. Remote log storage is finalizing or unavailable. Open Logs in browser or retry shortly."
+          }
         _workflowLogState.value = WorkflowLogViewerState(
           runId = runId,
           runNumber = effectiveRunNumber,
           conclusion = effectiveConclusion,
           logText = "",
           isLoading = false,
-          error = "No build logs could be fetched for Run #${effectiveRunNumber ?: runId}. Remote log storage is finalizing or unavailable. Open Logs in browser or wait for job completion.",
+          error = errorMsg,
+          webUrl = webUrl,
         )
       }
     }
@@ -3526,5 +3553,28 @@ class Dex2cViewModel @JvmOverloads constructor(
         if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
       }
     }.getOrNull()
+  }
+
+  fun openDownloadedApksSheet() {
+    refreshDownloadedApks()
+    _isDownloadedApksSheetOpen.value = true
+  }
+
+  fun closeDownloadedApksSheet() {
+    _isDownloadedApksSheetOpen.value = false
+  }
+
+  fun refreshDownloadedApks() {
+    viewModelScope.launch(Dispatchers.IO) {
+      _downloadedApks.value = com.dex2c.studio.apk.DownloadedApkManager.listDownloadedApks(getApplication())
+    }
+  }
+
+  fun deleteDownloadedApk(file: File) {
+    viewModelScope.launch(Dispatchers.IO) {
+      com.dex2c.studio.apk.DownloadedApkManager.deleteApk(file)
+      refreshDownloadedApks()
+      _statusBanner.value = "Deleted ${file.name}."
+    }
   }
 }

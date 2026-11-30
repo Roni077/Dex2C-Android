@@ -16,10 +16,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -663,28 +666,38 @@ private fun MonitorGaugeBlock(
 
 fun formatDisplaySteps(steps: List<GitHubWorkflowStep>, isSuccess: Boolean): List<GitHubWorkflowStep> {
   if (steps.isEmpty()) return emptyList()
-  val logStepIndex = steps.indexOfFirst { it.name.contains("upload dex2c build log", ignoreCase = true) }
-  if (logStepIndex < 0) return steps
+  val filtered = steps.filter { step ->
+    val lower = step.name.trim().lowercase(Locale.US)
+    !lower.startsWith("post ") && lower != "complete job"
+  }
+  val logStepIndex = filtered.indexOfFirst { it.name.contains("upload dex2c build log", ignoreCase = true) }
+  if (logStepIndex < 0) return filtered
 
   if (isSuccess) {
     // If build succeeded, hide the skipped build log upload step completely
-    return steps.filterIndexed { idx, _ -> idx != logStepIndex }
+    return filtered.filterIndexed { idx, _ -> idx != logStepIndex }
   }
 
   // If build failed, move "Upload Dex2C Build Log" to the very end of the list
-  if (logStepIndex < steps.lastIndex) {
-    val mutable = steps.toMutableList()
+  if (logStepIndex < filtered.lastIndex) {
+    val mutable = filtered.toMutableList()
     val logStep = mutable.removeAt(logStepIndex)
     mutable.add(logStep)
     return mutable
   }
-  return steps
+  return filtered
 }
 
 @Composable
 private fun StepProgressList(steps: List<GitHubWorkflowStep>) {
+  val scrollState = rememberScrollState()
   Column(
-    modifier = Modifier.animateContentSize(),
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .heightIn(max = 240.dp)
+        .verticalScroll(scrollState)
+        .animateContentSize(),
     verticalArrangement = Arrangement.spacedBy(3.dp),
   ) {
     steps.forEach { step ->

@@ -45,6 +45,10 @@ class TranspilerPreferencesFilterTest {
     assertEquals(2, prefs.packageFilterCountFlow.first())
     assertEquals("com.example.alpha", prefs.activeFilterPackageFlow.first())
 
+    // Switching to null target package resets to DEFAULT_FILTER_RULES without leaking package A
+    val nullConfig = prefs.switchActiveApkPackage(null)
+    assertEquals(DEFAULT_FILTER_RULES, nullConfig.filterRulesText)
+
     // Clear saved package filter profiles -> wipes map & active scope
     val cleared = prefs.clearPackageFilterProfiles()
     assertEquals(DEFAULT_FILTER_RULES, cleared.filterRulesText)

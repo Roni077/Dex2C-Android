@@ -1039,7 +1039,7 @@ object ApkMetadataInspector {
       }
 
       val label = appInfo?.loadLabel(pm)?.toString()
-      val icon = runCatching { appInfo?.loadIcon(pm)?.let { InstalledAppRepository.drawableToBitmap(it) } }.getOrNull()
+      val icon = runCatching { appInfo?.loadIcon(pm)?.let { InstalledAppRepository.drawableToBitmap(it, 192) } }.getOrNull()
       val verCode =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
           pkgInfo.longVersionCode

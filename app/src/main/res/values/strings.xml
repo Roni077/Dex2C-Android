@@ -118,6 +118,7 @@
     <string name="cloud_stage_setup">Setup</string>
     <string name="cloud_stage_dispatch">Dispatch</string>
     <string name="cloud_stage_monitor">Monitor</string>
+    <string name="cloud_stage_runs">Runs</string>
     <string name="config_d2c_flags">codehasan/dex2c &amp; Loader Flags</string>
     <string name="config_allow_init">Allow &lt;init&gt; Constructors</string>
     <string name="config_allow_init_desc">Include &lt;init&gt; constructors in native transpilation; exclude in filter.txt if needed</string>

@@ -54,12 +54,13 @@ class UiEnhancementsRobolectricTest {
       GitHubWorkflowStep("Complete job", "completed", "success"),
     )
 
-    // Build succeeded: Upload Dex2C Build Log must be hidden
+    // Build succeeded: Upload Dex2C Build Log, Post Setup, and Complete job must be filtered
     val successDisplay = formatDisplaySteps(steps, isSuccess = true)
-    assertEquals(7, successDisplay.size)
+    assertEquals(5, successDisplay.size)
     assertFalse(successDisplay.any { it.name.contains("upload dex2c build log", ignoreCase = true) })
+    assertFalse(successDisplay.any { it.name.startsWith("Post ", ignoreCase = true) || it.name.equals("Complete job", ignoreCase = true) })
 
-    // Build failed: Upload Dex2C Build Log must be at the very end
+    // Build failed: Upload Dex2C Build Log must be at the very end, Post & Complete job filtered
     val failureSteps = listOf(
       GitHubWorkflowStep("Set up job", "completed", "success"),
       GitHubWorkflowStep("Run codehasan/dex2c Compilation", "completed", "failure"),
@@ -68,8 +69,9 @@ class UiEnhancementsRobolectricTest {
       GitHubWorkflowStep("Complete job", "completed", "success"),
     )
     val failureDisplay = formatDisplaySteps(failureSteps, isSuccess = false)
-    assertEquals(5, failureDisplay.size)
+    assertEquals(3, failureDisplay.size)
     assertEquals("Upload Dex2C Build Log", failureDisplay.last().name)
+    assertFalse(failureDisplay.any { it.name.startsWith("Post ", ignoreCase = true) })
   }
 
   @Test
@@ -477,5 +479,36 @@ class UiEnhancementsRobolectricTest {
     composeTestRule.waitForIdle()
     assertTrue(copiedDiagnostics.contains("Dex2C Studio Diagnostics"))
     assertTrue(copiedDiagnostics.contains("DEX Engine:"))
+  }
+
+  @Test
+  fun testDownloadedApkManagerAndIconHighDpiResolution() {
+    val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+    val dir = com.dex2c.studio.apk.DownloadedApkManager.ensureDirectoryExists(context)
+    assertTrue(dir.exists())
+
+    val testBytes = "PK\u0003\u0004dummy_apk_bytes".toByteArray()
+    val savedFile = com.dex2c.studio.apk.DownloadedApkManager.savePatchedApk(context, "test-patched.apk", testBytes)
+    assertTrue(savedFile.exists())
+    assertEquals("test-patched.apk", savedFile.name)
+
+    val list = com.dex2c.studio.apk.DownloadedApkManager.listDownloadedApks(context)
+    assertTrue(list.any { it.fileName == "test-patched.apk" })
+
+    assertTrue(com.dex2c.studio.apk.DownloadedApkManager.deleteApk(savedFile))
+    assertFalse(savedFile.exists())
+
+    val drawable = android.graphics.drawable.ColorDrawable(android.graphics.Color.RED)
+    val highDpiBitmap = com.dex2c.studio.apk.InstalledAppRepository.drawableToBitmap(drawable, 192)
+    assertEquals(192, highDpiBitmap.width)
+    assertEquals(192, highDpiBitmap.height)
+  }
+
+  @Test
+  fun testOfflineModeNotificationDispatch() {
+    val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+    org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+    val dispatched = com.dex2c.studio.cloud.CloudBuildNotifier.notifyOfflineMode(app)
+    assertTrue(dispatched)
   }
 }

@@ -1,6 +1,7 @@
 package com.dex2c.studio.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,12 +67,13 @@ fun SelectedClassesFilterDialog(
   selectedMethodIds: Set<String>,
   allowInit: Boolean,
   onDismiss: () -> Unit,
-  onConfirmSync: (isExclude: Boolean) -> Unit,
+  onConfirmSync: (isExclude: Boolean, replaceExisting: Boolean) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   if (!visible) return
 
   var isExclude by remember { mutableStateOf(false) }
+  var replaceExisting by remember { mutableStateOf(true) }
 
   val generatedRules =
     remember(selectedClasses, selectedMethodIds, allowInit, isExclude) {
@@ -227,6 +231,40 @@ fun SelectedClassesFilterDialog(
           }
         }
 
+        item(key = "replace_toggle") {
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { replaceExisting = !replaceExisting },
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Checkbox(
+                checked = replaceExisting,
+                onCheckedChange = { replaceExisting = it },
+                modifier = Modifier.testTag("dialog_sync_replace_checkbox"),
+              )
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Replace existing filter rules",
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = if (replaceExisting) "Auto-clears old filter lines to prevent stale rule buildup" else "Appends rules to current filter.txt",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
+        }
+
         item(key = "classes_header") {
           Text(
             text = "Classes Included in Sync (${selectedClasses.size}):",
@@ -285,7 +323,7 @@ fun SelectedClassesFilterDialog(
     },
     confirmButton = {
       Button(
-        onClick = { onConfirmSync(isExclude) },
+        onClick = { onConfirmSync(isExclude, replaceExisting) },
         enabled = generatedRuleLines.isNotEmpty(),
         modifier = Modifier.testTag("dialog_sync_filter_btn"),
       ) {

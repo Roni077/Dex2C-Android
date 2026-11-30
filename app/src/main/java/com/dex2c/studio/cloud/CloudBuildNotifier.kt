@@ -65,6 +65,7 @@ object CloudBuildNotifier {
   const val PROGRESS_CHANNEL_ID = "dex2c_cloud_progress"
   const val LIVE_PROGRESS_NOTIFICATION_ID = 4201
   const val DOWNLOAD_DONE_NOTIFICATION_ID = 4202
+  const val OFFLINE_MODE_NOTIFICATION_ID = 4203
   const val EXTRA_NAVIGATE_ROUTE = "navigate_route"
   const val EXTRA_CLOUD_RUN_ID = "cloud_run_id"
   private val NOTIFY_LOCK = Any()
@@ -509,6 +510,42 @@ object CloudBuildNotifier {
         .build()
     return try {
       NotificationManagerCompat.from(context).notify(7777, notification)
+      true
+    } catch (_: SecurityException) {
+      false
+    }
+  }
+
+  fun notifyOfflineMode(
+    context: Context,
+    appSettings: AppSettings? = null,
+  ): Boolean {
+    ensureNotificationChannel(context, appSettings)
+    if (!hasNotificationPermission(context)) return false
+    val themeColors = resolveNotificationThemeColors(context, appSettings ?: cachedAppSettings)
+    val tapIntent =
+      Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      }
+    val pendingIntent =
+      PendingIntent.getActivity(
+        context,
+        OFFLINE_MODE_NOTIFICATION_ID,
+        tapIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+    val notification =
+      NotificationCompat.Builder(context, CHANNEL_ID)
+        .setSmallIcon(R.drawable.ic_cloud_build_status)
+        .setContentTitle("Offline Mode Active")
+        .setContentText("Dex2C Studio is running offline. Local DEX parsing and transpilation are available.")
+        .setPriority(NotificationCompat.PRIORITY_LOW)
+        .setColor(themeColors.accentArgb)
+        .setAutoCancel(true)
+        .setContentIntent(pendingIntent)
+        .build()
+    return try {
+      NotificationManagerCompat.from(context).notify(OFFLINE_MODE_NOTIFICATION_ID, notification)
       true
     } catch (_: SecurityException) {
       false

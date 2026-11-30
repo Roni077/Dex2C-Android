@@ -40,7 +40,7 @@ object InstalledAppRepository {
     if (!item.packageName.isNullOrBlank()) {
       val icon = runCatching {
         val d = pm.getApplicationIcon(item.packageName)
-        drawableToBitmap(d, 64)
+        drawableToBitmap(d, 192)
       }.getOrNull()
       if (icon != null) {
         iconCache.put(key, icon)
@@ -63,7 +63,7 @@ object InstalledAppRepository {
           if (appInfo != null) {
             appInfo.sourceDir = item.uriOrPath
             appInfo.publicSourceDir = item.uriOrPath
-            appInfo.loadIcon(pm)?.let { drawableToBitmap(it, 64) }
+            appInfo.loadIcon(pm)?.let { drawableToBitmap(it, 192) }
           } else null
         }.getOrNull()
         if (archiveIcon != null) {
@@ -129,7 +129,7 @@ object InstalledAppRepository {
       if (isSystemApp && pkgName != context.packageName) continue
       val lastUpdateTimeMillis = pkgInfo?.lastUpdateTime ?: apkFile.lastModified()
       val iconBitmap = iconCache.get(pkgName) ?: runCatching {
-        drawableToBitmap(ri.loadIcon(pm)).also { iconCache.put(pkgName, it) }
+        drawableToBitmap(ri.loadIcon(pm), 192).also { iconCache.put(pkgName, it) }
       }.getOrNull()
 
       items +=
@@ -165,11 +165,13 @@ object InstalledAppRepository {
     }.getOrNull()
   }
 
-  fun drawableToBitmap(drawable: Drawable, sizePx: Int = 48): Bitmap {
+  fun drawableToBitmap(drawable: Drawable, sizePx: Int = 192): Bitmap {
     if (drawable is BitmapDrawable && drawable.bitmap != null) {
       val src = drawable.bitmap
-      if (src.width <= sizePx && src.height <= sizePx) return src
-      return Bitmap.createScaledBitmap(src, sizePx, sizePx, true)
+      if (src.width == sizePx && src.height == sizePx) return src
+      if (src.width > 0 && src.height > 0) {
+        return Bitmap.createScaledBitmap(src, sizePx, sizePx, true)
+      }
     }
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)

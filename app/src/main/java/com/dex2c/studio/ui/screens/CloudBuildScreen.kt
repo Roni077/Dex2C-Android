@@ -91,6 +91,7 @@ enum class CloudStage {
   SETUP,
   DISPATCH,
   MONITOR,
+  RUNS,
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -251,11 +252,11 @@ fun CloudBuildScreen(
       }
 
       Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp)) {
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().widthIn(max = 580.dp)) {
           SegmentedButton(
             selected = activeStage == CloudStage.SETUP,
             onClick = { activeStage = CloudStage.SETUP },
-            shape = SegmentedButtonDefaults.itemShape(0, 3),
+            shape = SegmentedButtonDefaults.itemShape(0, 4),
             modifier = Modifier.minimumInteractiveComponentSize().testTag("cloud_tab_SETUP"),
             icon = { StageStatusIcon(icon = setupIcon, tint = setupBadgeColor) },
           ) {
@@ -264,7 +265,7 @@ fun CloudBuildScreen(
           SegmentedButton(
             selected = activeStage == CloudStage.DISPATCH,
             onClick = { activeStage = CloudStage.DISPATCH },
-            shape = SegmentedButtonDefaults.itemShape(1, 3),
+            shape = SegmentedButtonDefaults.itemShape(1, 4),
             modifier = Modifier.minimumInteractiveComponentSize().testTag("cloud_tab_DISPATCH"),
             icon = { StageStatusIcon(icon = Icons.Rounded.PlayArrow, tint = dispatchBadgeColor) },
           ) {
@@ -273,11 +274,25 @@ fun CloudBuildScreen(
           SegmentedButton(
             selected = activeStage == CloudStage.MONITOR,
             onClick = { activeStage = CloudStage.MONITOR },
-            shape = SegmentedButtonDefaults.itemShape(2, 3),
+            shape = SegmentedButtonDefaults.itemShape(2, 4),
             modifier = Modifier.minimumInteractiveComponentSize().testTag("cloud_tab_MONITOR"),
             icon = { StageStatusIcon(icon = monitorIcon, tint = monitorBadgeColor) },
           ) {
             Text(stringResource(R.string.cloud_stage_monitor), maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
+          SegmentedButton(
+            selected = activeStage == CloudStage.RUNS,
+            onClick = { activeStage = CloudStage.RUNS },
+            shape = SegmentedButtonDefaults.itemShape(3, 4),
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("cloud_tab_RUNS"),
+            icon = {
+              StageStatusIcon(
+                icon = Icons.Rounded.History,
+                tint = if (recentRuns.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            },
+          ) {
+            Text(stringResource(R.string.cloud_stage_runs), maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
         }
       }
@@ -546,62 +561,34 @@ fun CloudBuildScreen(
             }
 
             CloudStage.MONITOR -> {
-              if (isWide) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(12.dp),
-                  verticalAlignment = Alignment.Top,
-                ) {
-                  BuildMonitorCard(
-                    cloudSettings = cloudSettings,
-                    cloudRunState = cloudRunState,
-                    isAutoPollEnabled = isAutoPollEnabled,
-                    onToggleAutoPoll = onToggleAutoPoll,
-                    onRefreshMonitor = onRefreshMonitor,
-                    onRetryError = onRetryMonitor ?: onRefreshMonitor,
-                    onOpenBrowserUrl = onOpenBrowserUrl,
-                    onDownloadArtifact = onDownloadArtifact,
-                    onInspectLogs = onInspectLogs,
-                    appIcon = appIcon,
-                    modifier = Modifier.weight(1.15f),
-                  )
-                  RecentCloudRunsCard(
-                    cloudSettings = cloudSettings,
-                    recentRuns = recentRuns,
-                    onRefreshRuns = onRefreshRuns,
-                    onAttachToRun = onAttachToRun,
-                    onInspectLogs = onInspectLogs,
-                    onOpenHistory = { showHistoryDialog = true },
-                    modifier = Modifier.weight(0.85f),
-                  )
-                }
-              } else {
-                Column(
-                  modifier = Modifier.fillMaxWidth(),
-                  verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                  BuildMonitorCard(
-                    cloudSettings = cloudSettings,
-                    cloudRunState = cloudRunState,
-                    isAutoPollEnabled = isAutoPollEnabled,
-                    onToggleAutoPoll = onToggleAutoPoll,
-                    onRefreshMonitor = onRefreshMonitor,
-                    onRetryError = onRetryMonitor ?: onRefreshMonitor,
-                    onOpenBrowserUrl = onOpenBrowserUrl,
-                    onDownloadArtifact = onDownloadArtifact,
-                    onInspectLogs = onInspectLogs,
-                    appIcon = appIcon,
-                  )
-                  RecentCloudRunsCard(
-                    cloudSettings = cloudSettings,
-                    recentRuns = recentRuns,
-                    onRefreshRuns = onRefreshRuns,
-                    onAttachToRun = onAttachToRun,
-                    onInspectLogs = onInspectLogs,
-                    onOpenHistory = { showHistoryDialog = true },
-                  )
-                }
-              }
+              BuildMonitorCard(
+                cloudSettings = cloudSettings,
+                cloudRunState = cloudRunState,
+                isAutoPollEnabled = isAutoPollEnabled,
+                onToggleAutoPoll = onToggleAutoPoll,
+                onRefreshMonitor = onRefreshMonitor,
+                onRetryError = onRetryMonitor ?: onRefreshMonitor,
+                onOpenBrowserUrl = onOpenBrowserUrl,
+                onDownloadArtifact = onDownloadArtifact,
+                onInspectLogs = onInspectLogs,
+                appIcon = appIcon,
+                modifier = Modifier.fillMaxWidth(),
+              )
+            }
+
+            CloudStage.RUNS -> {
+              RecentCloudRunsCard(
+                cloudSettings = cloudSettings,
+                recentRuns = recentRuns,
+                onRefreshRuns = onRefreshRuns,
+                onAttachToRun = { runId ->
+                  onAttachToRun(runId)
+                  activeStage = CloudStage.MONITOR
+                },
+                onInspectLogs = onInspectLogs,
+                onOpenHistory = { showHistoryDialog = true },
+                modifier = Modifier.fillMaxWidth(),
+              )
             }
           }
         }

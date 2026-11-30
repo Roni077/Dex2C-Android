@@ -1523,6 +1523,7 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("cloud_tab_SETUP").assertIsDisplayed()
     composeTestRule.onNodeWithTag("cloud_tab_DISPATCH").assertIsDisplayed()
     composeTestRule.onNodeWithTag("cloud_tab_MONITOR").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("cloud_tab_RUNS").assertIsDisplayed()
     composeTestRule.onNodeWithTag("cloud_run_build_btn").assertIsDisplayed().assertIsEnabled().performClick()
     composeTestRule.waitForIdle()
 
@@ -2448,7 +2449,7 @@ class ExampleRobolectricTest {
           onInspectMethod = { _, _ -> },
           config = cfg,
           onUpdateConfig = { transform -> cfg = transform(cfg) },
-          onSyncSelectionToWildcardRules = { isBlacklist ->
+          onSyncSelectionToWildcardRules = { isBlacklist, replaceExisting ->
             val rules =
               com.dex2c.studio.transpiler.FilterRuleEngine.generateWildcardRulesFromSelection(
                 classes = listOf(dexClass),
@@ -2456,13 +2457,18 @@ class ExampleRobolectricTest {
                 allowInit = false,
                 isBlacklist = isBlacklist,
               )
+            val newLines = rules.map { it.toFilterLine() }
             cfg =
               cfg.copy(
                 filterRulesText =
-                  com.dex2c.studio.transpiler.FilterRuleEngine.mergeFilterLines(
-                    cfg.filterRulesText,
-                    rules.map { it.toFilterLine() },
-                  )
+                  if (replaceExisting) {
+                    newLines.joinToString("\n")
+                  } else {
+                    com.dex2c.studio.transpiler.FilterRuleEngine.mergeFilterLines(
+                      cfg.filterRulesText,
+                      newLines,
+                    )
+                  }
               )
           },
         )

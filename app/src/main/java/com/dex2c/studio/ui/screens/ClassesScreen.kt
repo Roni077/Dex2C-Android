@@ -396,7 +396,7 @@ fun ClassesScreen(
   config: TranspilerConfig = TranspilerConfig(),
   filterMatchSummary: FilterMatchSummary? = null,
   onUpdateConfig: ((TranspilerConfig) -> TranspilerConfig) -> Unit = {},
-  onSyncSelectionToWildcardRules: (isBlacklist: Boolean) -> Unit = {},
+  onSyncSelectionToWildcardRules: (isBlacklist: Boolean, replaceExisting: Boolean) -> Unit = { _, _ -> },
   onApplyFilterRules: () -> Unit = {},
   onToggleOnlyMatchingFilterRules: () -> Unit = {},
   onQuickPackageRule: (packageName: String, isBlacklist: Boolean) -> Unit = { _, _ -> },
@@ -884,8 +884,8 @@ fun ClassesScreen(
         selectedMethodIds = selectedMethodIds,
         allowInit = allowInit,
         onDismiss = { showSelectedClassesDialog = false },
-        onConfirmSync = { isExclude ->
-          onSyncSelectionToWildcardRules(isExclude)
+        onConfirmSync = { isExclude, replaceExisting ->
+          onSyncSelectionToWildcardRules(isExclude, replaceExisting)
           showSelectedClassesDialog = false
           showSelectionCheckboxes = false
           if (onDeselectAllClasses != null) {

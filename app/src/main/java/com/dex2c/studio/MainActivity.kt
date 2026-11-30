@@ -62,6 +62,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DataObject
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Home
@@ -120,7 +121,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.dex2c.studio.apk.BinarySourceType
+import com.dex2c.studio.apk.DownloadedApkManager
 import com.dex2c.studio.apk.PickerTab
+import com.dex2c.studio.apk.RecentBinaryItem
 import com.dex2c.studio.nativeengine.DexNativeEngine
 import com.dex2c.studio.cloud.CloudBuildNotifier
 import com.dex2c.studio.cloud.CloudDeepLinkTarget
@@ -130,6 +134,7 @@ import com.dex2c.studio.ui.Dex2cViewModel
 import com.dex2c.studio.ui.DexLoadState
 import com.dex2c.studio.ui.components.ApkPickerSheet
 import com.dex2c.studio.ui.components.ApkPreviewSheet
+import com.dex2c.studio.ui.components.DownloadedApksSheet
 import com.dex2c.studio.ui.components.ExpressiveMotion
 import com.dex2c.studio.ui.components.TelegramPromoDialog
 import com.dex2c.studio.ui.components.WorkflowLogDialog
@@ -350,6 +355,8 @@ fun Dex2cApp(
   val workflowLogState by viewModel.workflowLogState.collectAsStateWithLifecycle()
   val isTelegramPromoOpen by viewModel.isTelegramPromoOpen.collectAsStateWithLifecycle()
   val telegramChannelUrl = stringResource(R.string.telegram_channel_url)
+  val downloadedApks by viewModel.downloadedApks.collectAsStateWithLifecycle()
+  val isDownloadedApksSheetOpen by viewModel.isDownloadedApksSheetOpen.collectAsStateWithLifecycle()
 
   val openDocLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -599,6 +606,26 @@ fun Dex2cApp(
                   }
                 }
               }
+              if (currentRoute == ROUTE_CLOUD || currentRoute == ROUTE_HOME) {
+                IconButton(
+                  onClick = { viewModel.openDownloadedApksSheet() },
+                  modifier = Modifier.testTag("topbar_downloaded_apks_btn"),
+                ) {
+                  if (downloadedApks.isNotEmpty()) {
+                    BadgedBox(badge = { Badge { Text("${downloadedApks.size}") } }) {
+                      Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = "Downloaded Patched APKs",
+                      )
+                    }
+                  } else {
+                    Icon(
+                      imageVector = Icons.Rounded.Download,
+                      contentDescription = "Downloaded Patched APKs",
+                    )
+                  }
+                }
+              }
               IconButton(
                 onClick = { navController.navigate(ROUTE_SETTINGS) },
                 modifier = Modifier.testTag("topbar_settings_button"),
@@ -774,8 +801,8 @@ fun Dex2cApp(
                 config = config,
                 filterMatchSummary = filterMatchSummary,
                 onUpdateConfig = { viewModel.updateConfig(it) },
-                onSyncSelectionToWildcardRules = { isBlacklist ->
-                  viewModel.syncSelectionToWildcardRules(isBlacklist)
+                onSyncSelectionToWildcardRules = { isBlacklist, replaceExisting ->
+                  viewModel.syncSelectionToWildcardRules(isBlacklist, replaceExisting)
                 },
                 onApplyFilterRules = { viewModel.applyFilterRules() },
                 onToggleOnlyMatchingFilterRules = { viewModel.toggleOnlyMatchingFilterRules() },
@@ -824,8 +851,8 @@ fun Dex2cApp(
                 onImportDccCfg = { importDccCfgLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
                 onApplyFilterRules = { viewModel.applyFilterRules() },
                 selectedMethodCount = selectedMethodCount,
-                onSyncSelectionToWildcardRules = { isBlacklist ->
-                  viewModel.syncSelectionToWildcardRules(isBlacklist)
+                onSyncSelectionToWildcardRules = { isBlacklist, replaceExisting ->
+                  viewModel.syncSelectionToWildcardRules(isBlacklist, replaceExisting)
                 },
                 targetPackageName = (loadState as? DexLoadState.Ready)?.resolvedPackageName,
               )
@@ -1062,6 +1089,7 @@ fun Dex2cApp(
       state = activeWorkflowLog,
       onDismiss = { viewModel.dismissWorkflowLog() },
       onCopyLog = { copyText(it) },
+      onOpenBrowserUrl = { openBrowserUrl(it) },
     )
   }
 
@@ -1070,6 +1098,30 @@ fun Dex2cApp(
       onJoin = {
         viewModel.onJoinTelegramPromo()
         openTelegramUrl(telegramChannelUrl)
+      },
+    )
+  }
+
+  if (isDownloadedApksSheetOpen) {
+    DownloadedApksSheet(
+      items = downloadedApks,
+      onDismiss = { viewModel.closeDownloadedApksSheet() },
+      onInstallApk = { file -> DownloadedApkManager.installApk(context, file) },
+      onShareApk = { file -> DownloadedApkManager.shareApk(context, file) },
+      onDeleteApk = { file -> viewModel.deleteDownloadedApk(file) },
+      onLoadIntoStudio = { file ->
+        viewModel.closeDownloadedApksSheet()
+        viewModel.stageFromRecentItem(
+          RecentBinaryItem(
+            id = file.absolutePath,
+            displayName = file.name,
+            sourceType = BinarySourceType.INSTALLED_APK,
+            uriOrPath = file.absolutePath,
+            packageName = null,
+            byteSize = file.length(),
+            lastOpenedMillis = System.currentTimeMillis(),
+          )
+        )
       },
     )
   }

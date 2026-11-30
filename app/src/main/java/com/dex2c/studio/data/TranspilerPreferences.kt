@@ -225,7 +225,7 @@ class TranspilerPreferences(private val context: Context) {
           if (targetPkg == prevPkg) currentCfg.filterRulesText
           else map[targetPkg] ?: DEFAULT_FILTER_RULES
         } else {
-          currentCfg.filterRulesText
+          DEFAULT_FILTER_RULES
         }
 
       if (targetPkg != null) {
