@@ -171,11 +171,10 @@ class SafetyInterlockRobolectricTest {
   }
 
   @Test
-  fun testClassesScreenDeleteConfirmationDialogCancelAndConfirm() {
+  fun testClassesScreenClassRowDoesNotDisplayDeleteButton() {
     val cls = createDummyClass("Lcom/example/DeleteTarget;")
     val dex = createDummyDex(listOf(cls))
     val readyState = DexLoadState.Ready("test.apk", emptyList(), "classes.dex", dex)
-    var deletedClass: DexClassInfo? = null
 
     composeTestRule.setContent {
       Dex2cTheme {
@@ -192,36 +191,17 @@ class SafetyInterlockRobolectricTest {
           onToggleClassSelection = {},
           onToggleMethodSelection = {},
           onInspectMethod = { _, _ -> },
-          onDeleteDexClass = { deletedClass = it },
+          onDeleteDexClass = {},
         )
       }
     }
 
-    // Enable selection mode via long-pressing class row so class action buttons (+W, !B, delete) are displayed
+    // Enable selection mode via long-pressing class row
     composeTestRule.onNodeWithTag("chip_select_mode").assertDoesNotExist()
     composeTestRule.onNodeWithTag("class_row_0").performTouchInput { longClick() }
     composeTestRule.waitForIdle()
 
-    // Click delete icon
-    composeTestRule.onNodeWithTag("class_delete_btn_0").performClick()
-    composeTestRule.waitForIdle()
-
-    // Dialog should be displayed
-    composeTestRule.onNodeWithTag("delete_class_dialog").assertIsDisplayed()
-    assertNull(deletedClass)
-
-    // Click cancel
-    composeTestRule.onNodeWithTag("delete_class_cancel_btn").performClick()
-    composeTestRule.waitForIdle()
-    assertNull(deletedClass)
-
-    // Click delete icon again and confirm
-    composeTestRule.onNodeWithTag("class_delete_btn_0").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("delete_class_dialog").assertIsDisplayed()
-
-    composeTestRule.onNodeWithTag("delete_class_confirm_btn").performClick()
-    composeTestRule.waitForIdle()
-    assertEquals("Lcom/example/DeleteTarget;", deletedClass?.descriptor)
+    // Delete icon button should NOT exist on class row
+    composeTestRule.onNodeWithTag("class_delete_btn_0").assertDoesNotExist()
   }
 }

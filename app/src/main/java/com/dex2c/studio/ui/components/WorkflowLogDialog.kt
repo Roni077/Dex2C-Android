@@ -120,7 +120,7 @@ fun WorkflowLogDialog(
               Text(
                 text = if (state.runNumber != null) "Build Log • Run #${state.runNumber}" else "Workflow Build Log",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
               )
               val lineInfo = if (filterQuery.isNotBlank()) {
                 "Matching ${displayLines.size} / ${rawLines.size} lines"
@@ -281,7 +281,7 @@ fun WorkflowLogDialog(
                       text = line,
                       style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.codeSmall,
                       color = textColor,
-                      fontWeight = if (isHeading || isError) FontWeight.Bold else FontWeight.Normal,
+                      fontWeight = if (isHeading || isError) FontWeight.SemiBold else FontWeight.Normal,
                     )
                   }
                 }

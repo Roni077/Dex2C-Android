@@ -127,7 +127,7 @@ fun ClassSelectionHeader(
             Text(
               text = "Dex2C Transpilation",
               style = MaterialTheme.typography.titleSmall,
-              fontWeight = FontWeight.Bold,
+              fontWeight = FontWeight.SemiBold,
               color = MaterialTheme.colorScheme.onSurface,
             )
             Surface(

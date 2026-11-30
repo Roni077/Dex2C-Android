@@ -142,7 +142,7 @@ fun ClassMethodsSelectorSheet(
           Text(
             text = "${dexClass.simpleName} Methods",
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
           )
           Text(
             text = "Select methods to transpile into native C via Dex2C",

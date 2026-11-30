@@ -50,7 +50,7 @@ fun SmaliLabelJumpSheet(
       Text(
         text = "Branch Labels (${labels.size})",
         style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
       )
       Text(
         text = "Tap any label to jump to its instruction in Smali",

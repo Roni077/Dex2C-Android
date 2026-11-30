@@ -259,16 +259,6 @@ fun InteractiveFilterRuleBuilderPanel(
           )
         }
       }
-      OutlinedButton(
-        onClick = { onUpdateConfig { it.copy(filterRulesText = DEFAULT_FILTER_RULES) } },
-        shape = RoundedCornerShape(20.dp),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-        modifier = Modifier.minimumInteractiveComponentSize().testTag("clear_filter_rules_button"),
-      ) {
-        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(4.dp))
-        Text("Clear", maxLines = 1)
-      }
       Button(
         onClick = onApplyFilterRules,
         enabled = hasLoadedDex,
@@ -339,7 +329,7 @@ fun StructuredRuleItemCard(
               rule.isBlacklist -> "BLACKLIST"
               else -> "WHITELIST"
             },
-            style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.badgeMono.copy(fontWeight = FontWeight.Bold),
+            style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.badgeMono.copy(fontWeight = FontWeight.SemiBold),
           )
         }
       }
@@ -455,7 +445,7 @@ fun FilterRuleDialogSheet(
       Text(
         text = if (initialRule == null) "Add Filter Rule" else "Edit Filter Rule",
         style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
       )
 
       Text("Rule Type", style = MaterialTheme.typography.titleSmall)

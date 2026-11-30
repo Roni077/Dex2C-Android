@@ -209,7 +209,7 @@ fun <T> SettingsSingleChoiceDialog(
       Text(
         text = title,
         style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
       )
     },
     text = {
@@ -299,7 +299,7 @@ fun AppLauncherIconDialog(
       Text(
         text = stringResource(R.string.settings_select_icon),
         style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
       )
     },
     text = {
@@ -1715,7 +1715,7 @@ fun SettingsAboutSubScreen(
             Text(
               text = stringResource(R.string.app_name),
               style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
+              fontWeight = FontWeight.SemiBold,
             )
             Text(
               text = "Native Dalvik-to-C Transpiler & Cloud Build Studio",
@@ -1861,7 +1861,7 @@ fun SettingsAboutSubScreen(
           Spacer(modifier = Modifier.width(8.dp))
           Text(
             text = stringResource(R.string.settings_community_telegram_btn),
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
           )
         }
       }

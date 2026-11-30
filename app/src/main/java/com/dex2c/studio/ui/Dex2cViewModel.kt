@@ -1715,6 +1715,7 @@ class Dex2cViewModel @JvmOverloads constructor(
           trimDisassembler = true,
           releaseTransientPools = true,
           trimIconCache = !_isPickerOpen.value,
+          resetFilterRules = true,
         )
       } catch (t: Throwable) {
         _statusBanner.value = "DEX export failed: ${t.message}"
@@ -1780,6 +1781,7 @@ class Dex2cViewModel @JvmOverloads constructor(
           trimDisassembler = true,
           releaseTransientPools = true,
           trimIconCache = !_isPickerOpen.value,
+          resetFilterRules = true,
         )
       } catch (t: Throwable) {
         _statusBanner.value = "Patched APK export failed: ${t.message}"
@@ -1862,7 +1864,12 @@ class Dex2cViewModel @JvmOverloads constructor(
     releaseTransientPools: Boolean = true,
     trimIconCache: Boolean = true,
     pruneUnloadedDexBytes: Boolean = false,
+    resetFilterRules: Boolean = false,
   ) {
+    if (resetFilterRules) {
+      _config.value = _config.value.copy(filterRulesText = com.dex2c.studio.transpiler.DEFAULT_FILTER_RULES)
+      _selectedMethodIds.value = emptySet()
+    }
     if (trimDisassembler) {
       SmaliClassDisassembler.clearCache()
     }
@@ -2121,6 +2128,7 @@ class Dex2cViewModel @JvmOverloads constructor(
             trimDisassembler = true,
             releaseTransientPools = true,
             trimIconCache = !_isPickerOpen.value,
+            resetFilterRules = true,
           )
         } catch (t: Throwable) {
           if (t is CancellationException) throw t
@@ -2152,6 +2160,7 @@ class Dex2cViewModel @JvmOverloads constructor(
           trimDisassembler = true,
           releaseTransientPools = true,
           trimIconCache = !_isPickerOpen.value,
+          resetFilterRules = true,
         )
         _statusBanner.value = "Exported $exportedCount NDK files to ZIP."
       } catch (t: Throwable) {
@@ -2984,6 +2993,7 @@ class Dex2cViewModel @JvmOverloads constructor(
               )
             }
           }
+          performPostTaskCleanup(resetFilterRules = true)
 
           // Wait briefly for GitHub to register the new workflow run, tolerating transient DNS/IO blips
           var activeRun: GitHubWorkflowRunSummary? = null
@@ -3266,6 +3276,7 @@ class Dex2cViewModel @JvmOverloads constructor(
         releaseTransientPools = true,
         trimIconCache = !_isPickerOpen.value,
         pruneUnloadedDexBytes = true,
+        resetFilterRules = true,
       )
       true
     } else {

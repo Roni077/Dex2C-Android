@@ -381,7 +381,7 @@ private fun CloudStepTimelineRow(
         Text(
           text = step,
           style = MaterialTheme.typography.labelSmall,
-          fontWeight = FontWeight.Bold,
+          fontWeight = FontWeight.SemiBold,
           color =
             if (completed) MaterialTheme.colorScheme.onPrimary
             else MaterialTheme.colorScheme.onPrimaryContainer,

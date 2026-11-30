@@ -544,7 +544,7 @@ private fun MonitorGaugeBlock(
           Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
               text = centerText,
-              style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.codeLarge.copy(fontWeight = FontWeight.Bold),
+              style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.codeLarge.copy(fontWeight = FontWeight.SemiBold),
               color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
             )
             Text(
@@ -793,7 +793,7 @@ private fun TransferProgressPanel(
         Spacer(Modifier.width(8.dp))
         Text(
           text = pctInt?.let { "$it%" } ?: "…",
-          style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.codeMedium.copy(fontWeight = FontWeight.Bold),
+          style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.codeMedium.copy(fontWeight = FontWeight.SemiBold),
           color = MaterialTheme.colorScheme.primary,
           modifier = Modifier.testTag(pctTag),
         )

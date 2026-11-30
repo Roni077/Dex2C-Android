@@ -223,7 +223,7 @@ fun SmaliSyntaxCodeViewer(
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = lineNumberSp,
                 lineHeight = lineHeightSp,
-                fontWeight = if (isActiveLine || isInspectedLine) FontWeight.Bold else FontWeight.Normal,
+                fontWeight = if (isActiveLine || isInspectedLine) FontWeight.SemiBold else FontWeight.Normal,
               )
               Spacer(Modifier.width(12.dp))
             }
@@ -777,7 +777,7 @@ private fun AnnotatedString.Builder.applySearchHighlights(
           SpanStyle(
             background = matchBackground,
             color = if (matchForeground != Color.Unspecified) matchForeground else Color.Unspecified,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
           ),
           start,
           end,
@@ -797,7 +797,7 @@ private fun AnnotatedString.Builder.applySearchHighlights(
       SpanStyle(
         background = matchBackground,
         color = if (matchForeground != Color.Unspecified) matchForeground else Color.Unspecified,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
       ),
       found,
       end,

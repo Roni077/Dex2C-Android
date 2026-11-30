@@ -12,10 +12,12 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.dex2c.studio.cloud.GitHubApiClient
 import com.dex2c.studio.cloud.JsonMini
@@ -38,6 +40,7 @@ import com.dex2c.studio.transpiler.TranspilerConfig
 import com.dex2c.studio.ui.components.ClassSelectionHeader
 import com.dex2c.studio.ui.components.CompactClassRow
 import com.dex2c.studio.ui.components.DalvikInstructionViewer
+import com.dex2c.studio.ui.components.InteractiveFilterRuleBuilderPanel
 import com.dex2c.studio.ui.components.PackageFolderRow
 import com.dex2c.studio.ui.screens.ClassesScreen
 import com.dex2c.studio.ui.screens.PackageGroup
@@ -521,7 +524,7 @@ class ToggleFunctionsVerificationRobolectricTest {
   }
 
   @Test
-  fun classesScreen_selectModeToggleEnablesCheckboxes() {
+  fun classesScreen_selectModeEnablesCheckboxesViaLongPress() {
     val worker = buildClassWithSynthetics()
     val readyState = buildReadyState(worker)
 
@@ -537,10 +540,12 @@ class ToggleFunctionsVerificationRobolectricTest {
       }
     }
 
-    // Toggle select mode button exists and can be clicked
-    val toggleBtn = composeTestRule.onNodeWithTag("toggle_select_mode_btn")
-    toggleBtn.assertIsDisplayed()
-    toggleBtn.performClick()
+    // Toggle select mode button was removed from search header
+    composeTestRule.onNodeWithTag("toggle_select_mode_btn").assertDoesNotExist()
+
+    // Long press on class row enables select mode and displays checkboxes
+    composeTestRule.onNodeWithTag("class_row_0").performTouchInput { longClick() }
+    composeTestRule.waitForIdle()
 
     // Class checkbox is now displayed and can be verified
     composeTestRule.onNodeWithTag("class_checkbox_0").assertIsDisplayed()
@@ -618,5 +623,26 @@ class ToggleFunctionsVerificationRobolectricTest {
     checkbox.performClick()
 
     assertEquals(worker, toggledClass)
+  }
+
+  @Test
+  fun filterScreen_clearButtonRemoved() {
+    composeTestRule.setContent {
+      Dex2cTheme {
+        InteractiveFilterRuleBuilderPanel(
+          config = TranspilerConfig(filterRulesText = "# rules\n.*"),
+          hasLoadedDex = true,
+          filterMatchSummary = null,
+          selectedMethodCount = 0,
+          onUpdateConfig = {},
+          onApplyFilterRules = {},
+        )
+      }
+    }
+
+    // Verify clear_filter_rules_button was removed
+    composeTestRule.onNodeWithTag("clear_filter_rules_button").assertDoesNotExist()
+    // Verify apply button is present
+    composeTestRule.onNodeWithTag("apply_filter_rules_button").assertIsDisplayed()
   }
 }

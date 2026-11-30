@@ -110,7 +110,7 @@ fun DownloadedApksSheet(
             Text(
               text = "Dex2C Patched APKs",
               style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
+              fontWeight = FontWeight.SemiBold,
             )
             Text(
               text = "Downloads/Dex2cAndroid/ • ${items.size} file(s)",

@@ -100,7 +100,7 @@ fun TelegramPromoDialog(
         Text(
           text = stringResource(R.string.telegram_promo_title),
           style = MaterialTheme.typography.titleLarge,
-          fontWeight = FontWeight.Bold,
+          fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.onSurface,
           textAlign = TextAlign.Center,
         )
@@ -173,7 +173,7 @@ fun TelegramPromoDialog(
           Text(
             text = stringResource(R.string.telegram_promo_action_join),
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
           )
         }
       }

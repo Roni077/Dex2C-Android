@@ -45,7 +45,7 @@ data class MonoTextStyles(
   val metricLarge: TextStyle =
     TextStyle(
       fontFamily = JetBrainsMonoFontFamily,
-      fontWeight = FontWeight.Bold,
+      fontWeight = FontWeight.SemiBold,
       fontSize = 24.sp,
       lineHeight = 30.sp,
       letterSpacing = (-0.2).sp,
@@ -107,7 +107,7 @@ val AppTypography =
     displayLarge =
       TextStyle(
         fontFamily = PlusJakartaSansFontFamily,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 57.sp,
         lineHeight = 64.sp,
         letterSpacing = (-0.25).sp,
@@ -115,7 +115,7 @@ val AppTypography =
     displayMedium =
       TextStyle(
         fontFamily = PlusJakartaSansFontFamily,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 45.sp,
         lineHeight = 52.sp,
         letterSpacing = 0.sp,
@@ -131,7 +131,7 @@ val AppTypography =
     headlineLarge =
       TextStyle(
         fontFamily = PlusJakartaSansFontFamily,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 32.sp,
         lineHeight = 40.sp,
         letterSpacing = (-0.25).sp,
@@ -139,7 +139,7 @@ val AppTypography =
     headlineMedium =
       TextStyle(
         fontFamily = PlusJakartaSansFontFamily,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 28.sp,
         lineHeight = 36.sp,
         letterSpacing = (-0.15).sp,

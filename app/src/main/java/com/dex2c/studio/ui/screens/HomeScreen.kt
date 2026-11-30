@@ -770,7 +770,7 @@ fun RecentApksBottomSheet(
             Text(
               text = stringResource(R.string.home_recent_apks_dex),
               style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
+              fontWeight = FontWeight.SemiBold,
             )
             Text(
               text = stringResource(R.string.recent_bottom_sheet_subtitle, recentFiles.size),

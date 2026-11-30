@@ -107,7 +107,7 @@ fun ClassPickerSheet(
           Text(
             text = "Open Class in Viewer",
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
           )
           Text(
             text = "Pick a class from the loaded DEX bundle",
@@ -227,7 +227,7 @@ fun ClassPickerSheet(
                     )
                     Text(
                       text = "$totalMethods m",
-                      style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.badgeMono.copy(fontWeight = FontWeight.Bold),
+                      style = com.dex2c.studio.ui.theme.LocalMonoTextStyles.current.badgeMono.copy(fontWeight = FontWeight.SemiBold),
                       color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                   }

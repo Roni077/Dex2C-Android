@@ -143,7 +143,7 @@ fun WorkflowRunsHistoryDialog(
               Text(
                 text = "Workflow Run History",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
               )
               Text(
                 text = "${runs.size} recorded runs in workspace",

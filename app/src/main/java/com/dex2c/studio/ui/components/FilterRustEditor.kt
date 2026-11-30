@@ -490,7 +490,7 @@ internal fun buildAnnotatedFilterLine(
         addStyle(
           SpanStyle(
             background = palette.searchMatchBackground,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
           ),
           foundIndex,
           foundEnd,

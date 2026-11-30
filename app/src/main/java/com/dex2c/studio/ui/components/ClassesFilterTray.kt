@@ -244,7 +244,7 @@ fun ActiveFilterSummaryStrip(
             text = "Active:",
             style = MaterialTheme.typography.labelSmall,
             fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary,
           )
         }
@@ -389,7 +389,7 @@ fun ClassesFilterSheet(
             Text(
               text = "Filters & Sort",
               style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
+              fontWeight = FontWeight.SemiBold,
             )
           }
 

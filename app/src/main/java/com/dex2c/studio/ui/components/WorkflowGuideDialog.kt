@@ -290,7 +290,7 @@ fun WorkflowGuideDialog(
               Text(
                 text = "App Workflow & Architecture",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -474,7 +474,7 @@ private fun WorkflowSectionCard(
         Text(
           text = section.titleRes?.let { stringResource(it) } ?: section.title,
           style = MaterialTheme.typography.titleSmall,
-          fontWeight = FontWeight.Bold,
+          fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.primary,
           modifier = Modifier.weight(1f),
         )

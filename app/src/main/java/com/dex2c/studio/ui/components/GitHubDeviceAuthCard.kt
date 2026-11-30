@@ -364,7 +364,7 @@ private fun DeviceAuthStateBody(
                     text = state.userCode,
                     style = MaterialTheme.typography.headlineMedium.copy(
                       fontFamily = JetBrainsMonoFontFamily,
-                      fontWeight = FontWeight.Bold,
+                      fontWeight = FontWeight.SemiBold,
                       letterSpacing = 3.sp,
                       fontFeatureSettings = "tnum",
                     ),

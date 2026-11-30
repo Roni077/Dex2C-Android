@@ -111,7 +111,7 @@ fun SelectedClassesFilterDialog(
             Text(
               text = "Selected Classes Filter",
               style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
+              fontWeight = FontWeight.SemiBold,
             )
             Text(
               text = "${selectedClasses.size} class(es) • ${selectedMethodIds.size} method(s)",
@@ -301,7 +301,7 @@ fun SelectedClassesFilterDialog(
                   text = dexClass.simpleName,
                   style = MaterialTheme.typography.labelMedium,
                   fontFamily = JetBrainsMonoFontFamily,
-                  fontWeight = FontWeight.Bold,
+                  fontWeight = FontWeight.SemiBold,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )

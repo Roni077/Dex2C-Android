@@ -202,7 +202,7 @@ fun PackageFolderRow(
         Text(
           text = cleanSegmentLabel,
           style = MaterialTheme.typography.bodyMedium,
-          fontWeight = if (isApkRootPackage) FontWeight.Bold else FontWeight.Medium,
+          fontWeight = if (isApkRootPackage) FontWeight.SemiBold else FontWeight.Medium,
           color = MaterialTheme.colorScheme.onSurface,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -398,23 +398,6 @@ fun CompactClassRow(
       )
     }
 
-    if (showSelectionCheckboxes) {
-      Spacer(Modifier.width(2.dp))
-      IconButton(
-        onClick = onDeleteClass,
-        modifier =
-          Modifier.minimumInteractiveComponentSize()
-            .testTag("class_delete_btn_${dexClass.classIndex}"),
-      ) {
-        Icon(
-          imageVector = Icons.Rounded.DeleteOutline,
-          contentDescription = "Delete class ${dexClass.simpleName} from DEX",
-          tint = MaterialTheme.colorScheme.error,
-          modifier = Modifier.size(18.dp),
-        )
-      }
-    }
-
     IconButton(
       onClick = onOpenSmali,
       modifier = Modifier.minimumInteractiveComponentSize().testTag(classSmaliTag),
@@ -584,7 +567,7 @@ fun BatchActionBar(
           text = if (selectedCount > 0) "$selectedCount sel" else "Select Mode",
           style = MaterialTheme.typography.labelMedium,
           fontFamily = JetBrainsMonoFontFamily,
-          fontWeight = FontWeight.Bold,
+          fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.onSurface,
         )
 
